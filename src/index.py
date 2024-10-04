@@ -3,6 +3,8 @@ import networkx as nx
 import faiss
 import pickle
 import json
+import numpy as np
+import os
 
 logger = logging.getLogger('my_logger')
 
@@ -60,7 +62,7 @@ class EntityGraph:
     candidate_nodes = []
     hops = max_hops
 
-    #Recalculated nodes scores according to the connected edges on the graph
+    # Recalculated nodes scores according to the connected edges on the graph
     for i in range(len(strart_node_ids)):
       if not self.graph.has_node(strart_node_ids[i]):
         raise ValueError(f"Invalid node id: {strart_node_ids[i]}")
@@ -71,15 +73,15 @@ class EntityGraph:
     visited_nodes.update(strart_node_ids)
     candidate_nodes = list(zip(strart_node_ids, start_node_scores))
     candidate_nodes.sort(key=lambda x: x[1], reverse=True)
-    #Adds the text chunks corresponding to the start entity to the result queue.
-    #If the threshold is reached, the search stops.
+    # Adds the text chunks corresponding to the start entity to the result queue.
+    # If the threshold is reached, the search stops.
     for node in candidate_nodes:
       if self.graph.nodes[node[0]]['type'] == 'text':
         results.extend(self.graph.nodes[node[0]]['chunks_ids'])
         if len(results) >= target_num:
           return results
       
-    #When the result num is less than the target num, it continues to search.
+    # When the result num is less than the target num, it continues to search.
     while len(results) < target_num and hops != 0:
       #Gets the neighbors of the candidate_nodes.
       neighbors_score = {}
@@ -87,12 +89,12 @@ class EntityGraph:
         for neighbor in self.graph.neighbors(node[0]):
           if neighbor not in visited_nodes:
             neighbors_score[neighbor] = neighbors_score.get(neighbor, 0) + node[1] / self.graph.degree(node[0])
-      candidate_nodes = [(neighbor, neighbors_score[neighbor] for neighbor in neighbors_score.keys())]
+      candidate_nodes = [(neighbor, neighbors_score[neighbor]) for neighbor in neighbors_score.keys()]
       candidate_nodes.sort(key=lambda x: x[1], reverse=True)
       visited_nodes.update(neighbor for neighbor, _ in candidate_nodes)
       hops -= 1
-      #Adds the text chunks corresponding to the neighbors to the result queue.
-      #If the threshold is reached, the search stops.
+      # Adds the text chunks corresponding to the neighbors to the result queue.
+      # If the threshold is reached, the search stops.
       for node in candidate_nodes:
         if self.graph.nodes[node[0]]['type'] == 'text':
           results.extend(self.graph.nodes[node[0]]['chunks_ids'])
@@ -100,7 +102,6 @@ class EntityGraph:
             return results
     
     return results
-
   
   def save_graph(self, graph_file_path, entity_map_file_path):
     '''
@@ -108,7 +109,7 @@ class EntityGraph:
     '''
     with open(graph_file_path, 'wb') as f:
       pickle.dump(self.graph, f)
-    with open(entity_map_file_path, 'wb') as f:
+    with open(entity_map_file_path, 'w') as f:
       json.dump(self.entity_map, f)
 
   def load_graph(self, graph_file_path, entity_map_file_path):
@@ -117,7 +118,7 @@ class EntityGraph:
     '''
     with open(graph_file_path, 'rb') as f:
       self.graph = pickle.load(f)
-    with open(entity_map_file_path, 'rb') as f:
+    with open(entity_map_file_path, 'r') as f:
       self.entity_map = json.load(f)
 
 class VectorIndex:
@@ -129,31 +130,39 @@ class VectorIndex:
     '''
     Initializes the VectorIndex class. The dim parameter is used to set the dimension of the vectors.
     '''
-    self.index = None
     self.dim = dim
+    self.index = faiss.IndexFlatIP(self.dim)
 
   def add_vectors(self, vectors):
     '''
     Adds vectors to the index. The vectors parameter is a list of vectors.
     '''
-    if self.index is None:
-      self.index = faiss.IndexFlatIP(self.dim)
-    self.index.add(vectors)
+    self.index.add(np.array(vectors, dtype=np.float32))
 
   def search_vectors(self, query, k):
     '''
     Searches vectors in the index. The query parameter is a query vector. The k parameter is used to set the number of nearest neighbors to search.
     '''
-    if self.index is None:
-      raise ValueError("Index is not initialized")
-    return self.index.search(query, k)
+    if k > self.index.ntotal:
+      k = self.index.ntotal
+    return self.index.search(np.array([query], dtype=np.float32), k)
+
+  def search_after_filter(self, query, k, filter_ids):
+    '''
+    Searches vectors in the index after filtering. The query parameter is a query vector. The k parameter is used to set the number of nearest neighbors to search. The filter_ids parameter is a id list of filter results.
+    '''
+    n_vectors = self.index.reconstruct_n(0, self.index.ntotal)
+    filter_vectors = [n_vectors[i] for i in filter_ids]
+    filter_index = faiss.IndexFlatIP(self.dim)
+    filter_index.add(np.array(filter_vectors, dtype=np.float32))
+    if k > filter_index.ntotal:
+      k = filter_index.ntotal
+    return filter_index.search(np.array([query], dtype=np.float32), k)
   
   def save_index(self, index_file_path):
     '''
     Saves the index to a file. The index_file_path parameter is used to specify the index path.
     '''
-    if self.index is None:
-      raise ValueError("Index is not initialized")
     faiss.write_index(self.index, index_file_path)
 
   def load_index(self, index_file_path):
@@ -167,7 +176,7 @@ class EntityVectorIndex:
   EntityVectorIndex is a class that builds the index for embedding vectors of entities. The index is divided into sub-indexes based on entity fields.
   It uses the VectorIndex class to build the index.
   '''
-  def __init__(self, dim, entity_fields):
+  def __init__(self, dim, entity_fields: list):
     '''
     Initializes the EntityVectorIndex class. The dim parameter is used to set the dimension of the vectors. The entity_fields parameter is a list of entity fields.
     '''
@@ -184,7 +193,7 @@ class EntityVectorIndex:
     for i in range(len(entity_fields)):
       field_i = entity_fields[i]
       if field_i in self.entity_field_index:
-        self.entity_field_index[field_i].add_vectors(vectors[i])
+        self.entity_field_index[field_i].add_vectors([vectors[i]])
         self.id_map[field_i][self.entity_field_index[field_i].index.ntotal - 1] = entity_ids[i]
       else:
         raise ValueError(f"Invalid entity field: {field_i}")
@@ -223,3 +232,81 @@ class EntityVectorIndex:
     with open(index_file_path + "_id_map.json", 'r') as f:
       self.id_map = json.load(f)    
     
+
+if __name__ == "__main__":
+  import configparser
+  import vectorization
+  import entity_extraction
+  config = configparser.ConfigParser()
+  config.read('../config.ini')
+  model_name = config.get('entity_extractor', 'model_name')
+  api_key = config.get('entity_extractor', 'api_key')
+  api_base = config.get('entity_extractor', 'api_base')
+  api_version = config.get('entity_extractor', 'api_version')
+  entity_types = config.get('entity_extractor', 'entity_types')
+  entity_extraction_path = "../output/test/"
+  if not os.path.exists(entity_extraction_path):
+    os.makedirs(entity_extraction_path)
+  entity_extractor = entity_extraction.EntityExtractor(model_name, api_key, api_base, api_version, entity_types, output_filename=entity_extraction_path + "entity_extraction.json")
+  model_path = config.get('embed_model', 'embed_model_path')
+  embedding = vectorization.Bgem3Embedding("../" + model_path)
+  dim = int(config.get('embed_model', 'dim'))
+  
+  collections = [
+    "Transfer learning between different language pairs has shown its effectiveness for Neural Machine Translation (NMT) in low-resource scenario. However, existing transfer methods involving a common target language are far from success in the extreme scenario of zero-shot translation, due to the language space mismatch problem between transferor (the parent model) and transferee (the child model) on the source side. To address this challenge, we propose an effective transfer learning approach based on cross-lingual pre-training. Our key idea is to make all source languages share the same feature space and thus enable a smooth transition for zero-shot translation. To this end, we introduce one monolingual pre-training method and two bilingual pre-training methods to obtain a universal encoder for different languages. Once the universal encoder is constructed, the parent model built on such encoder is trained with large-scale annotated data and then directly applied in zero-shot translation scenario. Experiments on two public datasets show that our approach significantly outperforms strong pivot-based baseline and various multilingual NMT approaches.",
+    "Although Neural Machine Translation (NMT) has dominated recent research on translation tasks BIBREF0, BIBREF1, BIBREF2, NMT heavily relies on large-scale parallel data, resulting in poor performance on low-resource or zero-resource language pairs BIBREF3. Translation between these low-resource languages (e.g., Arabic$\\rightarrow $Spanish) is usually accomplished with pivoting through a rich-resource language (such as English), i.e., Arabic (source) sentence is translated to English (pivot) first which is later translated to Spanish (target) BIBREF4, BIBREF5. However, the pivot-based method requires doubled decoding time and suffers from the propagation of translation errors.",
+    "One common alternative to avoid pivoting in NMT is transfer learning BIBREF6, BIBREF7, BIBREF8, BIBREF9 which leverages a high-resource pivot$\\rightarrow $target model (parent) to initialize a low-resource source$\\rightarrow $target model (child) that is further optimized with a small amount of available parallel data. Although this approach has achieved success in some low-resource language pairs, it still performs very poorly in extremely low-resource or zero-resource translation scenario. Specifically, BIBREF8 reports that without any child model training data, the performance of the parent model on the child test set is miserable."
+  ]
+  query = "What is the effect of pivoting in NMT?"
+  
+  # Extract entities from collections and add them to the graph
+  entity_graph = EntityGraph()
+  for i in range(len(collections)):
+    entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(collections[i])
+    # Build graph
+    entity_graph.add_entity_and_text(entity_names, i, collections[i], entity_fields, [i])
+  entity_graph_path = "../output/test/entity_graph/"
+  if not os.path.exists(entity_graph_path):
+    os.makedirs(entity_graph_path)
+  entity_graph.save_graph(entity_graph_path + "entity_graph.pkl", entity_graph_path + "entity_map.json")
+  # Vectorize entities
+  nodes = list(entity_graph.graph.nodes())
+  for node in nodes:
+    print(node, entity_graph.graph.nodes[node]["name"], entity_graph.graph.nodes[node]["fields"], entity_graph.graph.neighbors(node))
+  entity_vectors = embedding.get_embedding_dense([entity_graph.graph.nodes[node]["name"] for node in nodes])
+  # Build entity index
+  entity_index = EntityVectorIndex(dim, entity_types.split(",") + ["title"])
+  entity_index.add_vectors(entity_vectors, [entity_graph.graph.nodes[node]["fields"] for node in nodes], nodes)
+  entity_index_path = "../output/test/entity_index/"
+  if not os.path.exists(entity_index_path):
+    os.makedirs(entity_index_path)
+  entity_index.save_index(entity_index_path + "entity_index")
+  # Vectorize collections
+  collection_vectors = embedding.get_embedding_dense(collections)
+  # Build collection index
+  collection_index = VectorIndex(dim)
+  collection_index.add_vectors(collection_vectors)
+  collection_index_path = "../output/test/collection_index/"
+  if not os.path.exists(collection_index_path):
+    os.makedirs(collection_index_path)
+  collection_index.save_index(collection_index_path + "collection_index")
+  
+  # Vectorize query
+  query_vector = embedding.get_embedding_dense([query])[0]
+  # Search entities
+  entity_results = entity_index.search_vectors(query_vector, 3, {"SUMMARY": 2, "APPROACHES": 2, "BASELINE": 2, "title": 2})
+  # Entity graph search
+  filter_results = entity_graph.search_entity_graph([entity_id for entity_id, _ in entity_results], [entity_score for _, entity_score in entity_results], 2)
+  # Search collections
+  collection_scores, collection_ids = collection_index.search_after_filter(query_vector, 1, filter_results)
+  print("Entity results:")
+  for entity_id, entity_score in entity_results:
+    print(f"{entity_graph.graph.nodes[entity_id]['name']} ({entity_graph.graph.nodes[entity_id]['fields']}): {entity_score}")
+  print(f"Filter results: {filter_results}")
+  print("Collection results:")
+  for collection_score, collection_id in zip(collection_scores[0], collection_ids[0]):
+    print(f"{collections[collection_id]}: {collection_score}")
+
+  
+  
+  

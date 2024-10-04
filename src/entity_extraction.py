@@ -182,7 +182,7 @@ class EntityExtractor:
     """
     logging.info(f"Init entity extraction model {self.model_name}.")
 
-  def extract_entities(self, text):
+  def extract_entities(self, text: str):
     input = self.GRAPH_EXTRACTION_PROMPT + f"""
 
     ######################
