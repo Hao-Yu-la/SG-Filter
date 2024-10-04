@@ -1,6 +1,8 @@
 import logging
 from FlagEmbedding import BGEM3FlagModel
 
+logger = logging.getLogger('my_logger')
+
 class Bgem3Embedding:
   '''
   Bgem3Embedding is a class that loads the BGE-M3 embedding model from the model path.
@@ -9,7 +11,14 @@ class Bgem3Embedding:
     self.model = BGEM3FlagModel(model_path, use_fp16=True)
 
   def get_embedding_dense(self, texts):
-    return self.model.encode(texts)["dense_vecs"]
+    return self.model.encode(
+      texts, 
+      batch_size=12,
+      max_length=8192,
+      return_dense=True,
+      return_sparse=False,
+      return_colbert_vecs=False
+    )["dense_vecs"]
     
 if __name__ == "__main__":
   import configparser
