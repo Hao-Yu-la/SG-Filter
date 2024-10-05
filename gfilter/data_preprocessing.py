@@ -46,6 +46,13 @@ class QasperDatasetLoader:
         self.qas.append({"question": question_prefix + question, "answer": answer, "evidence": evidence, "highlight_evidence": highlight_evidence, "metadata": metadata})
     logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
 
+class DatasetLoader:
+  def __init__(self, dataset_path, dataset_name):
+    if dataset_name == "qasper":
+      self.dataset = QasperDatasetLoader(dataset_path, dataset_name)
+    else:
+      raise ValueError("Dataset {} not supported".format(dataset_name))
+
 if __name__ == "__main__":
   import configparser
   config = configparser.ConfigParser()

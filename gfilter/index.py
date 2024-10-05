@@ -50,7 +50,7 @@ class EntityGraph:
           self.add_entity_node(self.entity_id_start + len(self.entity_map), entity_name, fields=fields_list[entity_name_list.index(entity_name)])
         self.graph.add_edge(self.entity_map[entity_name], text_id)
     except Exception as e:
-      logging.error(f"Error when adding entity and text: {e}, entity_name_list: {entity_name_list}, text_id: {text_id}, text_content: {text_content}, fields_list: {fields_list}, chunks_ids: {chunks_ids}")
+      logger.error(f"Error when adding entity and text: {e}, entity_name_list: {entity_name_list}, text_id: {text_id}, text_content: {text_content}, fields_list: {fields_list}, chunks_ids: {chunks_ids}")
       return
     
   def search_entity_graph(self, strart_node_ids: list, start_node_scores: list, target_num, max_hops: int = 99):
@@ -188,15 +188,18 @@ class EntityVectorIndex:
     '''
     Adds vectors to the index. The vectors parameter is a list of vectors. The entity_fields parameter is a list of entity fields.
     '''
-    if len(vectors) != len(entity_fields):
-      raise ValueError("The number of vectors must be equal to the number of entity fields")
-    for i in range(len(entity_fields)):
-      field_i = entity_fields[i]
-      if field_i in self.entity_field_index:
-        self.entity_field_index[field_i].add_vectors([vectors[i]])
-        self.id_map[field_i][self.entity_field_index[field_i].index.ntotal - 1] = entity_ids[i]
-      else:
-        raise ValueError(f"Invalid entity field: {field_i}")
+    try:
+      if len(vectors) != len(entity_fields):
+        raise ValueError("The number of vectors must be equal to the number of entity fields")
+      for i in range(len(entity_fields)):
+        field_i = entity_fields[i]
+        if field_i in self.entity_field_index:
+          self.entity_field_index[field_i].add_vectors([vectors[i]])
+          self.id_map[field_i][self.entity_field_index[field_i].index.ntotal - 1] = entity_ids[i]
+        else:
+          raise ValueError(f"Invalid entity field: {field_i}")
+    except Exception as e:
+      logger.error(f"Error when adding vectors: {e}, vectors: {vectors}, entity_fields: {entity_fields}, entity_ids: {entity_ids}")
       
   def search_vectors(self, query, k, fields_thresholds: dict):
     '''
@@ -244,10 +247,8 @@ if __name__ == "__main__":
   api_base = config.get('entity_extractor', 'api_base')
   api_version = config.get('entity_extractor', 'api_version')
   entity_types = config.get('entity_extractor', 'entity_types')
-  entity_extraction_path = "../output/test/"
-  if not os.path.exists(entity_extraction_path):
-    os.makedirs(entity_extraction_path)
-  entity_extractor = entity_extraction.EntityExtractor(model_name, api_key, api_base, api_version, entity_types, output_filename=entity_extraction_path + "entity_extraction.json")
+  entity_extraction_path = "../output/test/index/entity_extraction.json"
+  entity_extractor = entity_extraction.EntityExtractor(model_name, api_key, api_base, api_version, entity_types, output_filename=entity_extraction_path)
   model_path = config.get('embed_model', 'embed_model_path')
   embedding = vectorization.Bgem3Embedding("../" + model_path)
   dim = int(config.get('embed_model', 'dim'))
@@ -265,7 +266,7 @@ if __name__ == "__main__":
     entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(collections[i])
     # Build graph
     entity_graph.add_entity_and_text(entity_names, i, collections[i], entity_fields, [i])
-  entity_graph_path = "../output/test/entity_graph/"
+  entity_graph_path = "../output/test/index/entity_graph/"
   if not os.path.exists(entity_graph_path):
     os.makedirs(entity_graph_path)
   entity_graph.save_graph(entity_graph_path + "entity_graph.pkl", entity_graph_path + "entity_map.json")
@@ -277,7 +278,7 @@ if __name__ == "__main__":
   # Build entity index
   entity_index = EntityVectorIndex(dim, entity_types.split(",") + ["title"])
   entity_index.add_vectors(entity_vectors, [entity_graph.graph.nodes[node]["fields"] for node in nodes], nodes)
-  entity_index_path = "../output/test/entity_index/"
+  entity_index_path = "../output/test/index/entity_index/"
   if not os.path.exists(entity_index_path):
     os.makedirs(entity_index_path)
   entity_index.save_index(entity_index_path + "entity_index")
@@ -286,7 +287,7 @@ if __name__ == "__main__":
   # Build collection index
   collection_index = VectorIndex(dim)
   collection_index.add_vectors(collection_vectors)
-  collection_index_path = "../output/test/collection_index/"
+  collection_index_path = "../output/test/index/collection_index/"
   if not os.path.exists(collection_index_path):
     os.makedirs(collection_index_path)
   collection_index.save_index(collection_index_path + "collection_index")
@@ -294,15 +295,15 @@ if __name__ == "__main__":
   # Vectorize query
   query_vector = embedding.get_embedding_dense([query])[0]
   # Search entities
-  entity_results = entity_index.search_vectors(query_vector, 3, {"SUMMARY": 2, "APPROACHES": 2, "BASELINE": 2, "title": 2})
+  entity_result = entity_index.search_vectors(query_vector, 3, {"SUMMARY": 2, "APPROACHES": 2, "BASELINE": 2, "title": 2})
   # Entity graph search
-  filter_results = entity_graph.search_entity_graph([entity_id for entity_id, _ in entity_results], [entity_score for _, entity_score in entity_results], 2)
+  filter_result = entity_graph.search_entity_graph([entity_id for entity_id, _ in entity_result], [entity_score for _, entity_score in entity_result], 2)
   # Search collections
-  collection_scores, collection_ids = collection_index.search_after_filter(query_vector, 1, filter_results)
+  collection_scores, collection_ids = collection_index.search_after_filter(query_vector, 1, filter_result)
   print("Entity results:")
-  for entity_id, entity_score in entity_results:
+  for entity_id, entity_score in entity_result:
     print(f"{entity_graph.graph.nodes[entity_id]['name']} ({entity_graph.graph.nodes[entity_id]['fields']}): {entity_score}")
-  print(f"Filter results: {filter_results}")
+  print(f"Filter results: {filter_result}")
   print("Collection results:")
   for collection_score, collection_id in zip(collection_scores[0], collection_ids[0]):
     print(f"{collections[collection_id]}: {collection_score}")

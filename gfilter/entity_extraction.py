@@ -2,6 +2,7 @@ import logging
 import re
 import time
 import json
+import os
 from langchain_community.chat_models import AzureChatOpenAI
 from langchain.schema import HumanMessage
 
@@ -32,6 +33,9 @@ class EntityExtractor:
     self.completion_delimiter = completion_delimite
     self.max_retries = max_retries
     self.retry_delay = retry_delay
+    if self.output_filename:
+      if not os.path.exists(os.path.dirname(self.output_filename)):
+        os.makedirs(os.path.dirname(self.output_filename))
 
     self.GRAPH_EXTRACTION_PROMPT = f"""
     -Goal-
@@ -180,7 +184,7 @@ class EntityExtractor:
     ("source_entity":Large language models "target_entity":Generative AI "relationship_description":Both large language models and generative AI are applications of GPU-powered deep learning "relationship_strength":6)
     {self.completion_delimiter}
     """
-    logging.info(f"Init entity extraction model {self.model_name}.")
+    logger.info(f"Init entity extraction model {self.model_name}.")
 
   def extract_entities(self, text: str):
     input = self.GRAPH_EXTRACTION_PROMPT + f"""
@@ -205,13 +209,18 @@ class EntityExtractor:
         target_entities = re.findall(r'"target_entity":([^"]+)', output)
         relationship_descriptions = re.findall(r'"relationship_description":([^"]+)', output)
         relationship_strengths = re.findall(r'"relationship_strength":(\w+)', output)
+        if len(entity_names) != len(entity_types):
+          raise ValueError("entity_names and entity_types have different lengths, output: {}".format(output))
+        for entity_type in entity_types:
+          if entity_type not in self.entity_types:
+            raise ValueError("entity_type {} not in entity_types {}".format(entity_type, self.entity_types))
         if self.output_filename:
           with open(self.output_filename, 'a') as f:
             json.dump({"text": text, "entity_names": entity_names, "entity_types": entity_types, "source_entities": source_entities, "target_entities": target_entities, "relationship_descriptions": relationship_descriptions, "relationship_strengths": relationship_strengths}, f, ensure_ascii=False)
             f.write("\n")
         return entity_names, entity_types, source_entities, target_entities, relationship_descriptions, relationship_strengths
       except Exception as e:
-        logging.error(f"Error in extract_entities when try {retry_count}: {e}")
+        logger.error(f"Error in extract_entities when try {retry_count}: {e}")
         retry_count += 1
         time.sleep(self.retry_delay)
     return [], [], [], [], [], []
@@ -225,7 +234,7 @@ if __name__ == "__main__":
   api_base = config.get('entity_extractor', 'api_base')
   api_version = config.get('entity_extractor', 'api_version')
   entity_types = config.get('entity_extractor', 'entity_types')
-  entity_extractor = EntityExtractor(model_name, api_key, api_base, api_version, entity_types, output_filename="test.json")
+  entity_extractor = EntityExtractor(model_name, api_key, api_base, api_version, entity_types)
   text = "Transfer learning between different language pairs has shown its effectiveness for Neural Machine Translation (NMT) in low-resource scenario. However, existing transfer methods involving a common target language are far from success in the extreme scenario of zero-shot translation, due to the language space mismatch problem between transferor (the parent model) and transferee (the child model) on the source side. To address this challenge, we propose an effective transfer learning approach based on cross-lingual pre-training. Our key idea is to make all source languages share the same feature space and thus enable a smooth transition for zero-shot translation. To this end, we introduce one monolingual pre-training method and two bilingual pre-training methods to obtain a universal encoder for different languages. Once the universal encoder is constructed, the parent model built on such encoder is trained with large-scale annotated data and then directly applied in zero-shot translation scenario. Experiments on two public datasets show that our approach significantly outperforms strong pivot-based baseline and various multilingual NMT approaches."
   entity_names, entity_types, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(text)
   print(entity_names)
