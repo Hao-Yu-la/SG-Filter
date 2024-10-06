@@ -66,6 +66,9 @@ class EntityGraph:
     for i in range(len(strart_node_ids)):
       if not self.graph.has_node(strart_node_ids[i]):
         raise ValueError(f"Invalid node id: {strart_node_ids[i]}")
+      if self.graph.nodes[strart_node_ids[i]]['type'] != 'text':
+        start_node_scores[i] /= self.graph.degree(strart_node_ids[i])
+    for i in range(len(strart_node_ids)):
       for j in range(i + 1, len(strart_node_ids)):
         if self.graph.has_edge(strart_node_ids[i], strart_node_ids[j]):
           start_node_scores[i] += start_node_scores[j] / self.graph.degree(strart_node_ids[j])
