@@ -35,24 +35,71 @@ else:
   raise ValueError("Embedding model {} not supported".format(embed_model_name))
 logger.info("Initialized retrieval and vectorizer")
 
-# Perform retrieval and evaluation
-logger.info("Performing retrieval and evaluation")
-k = int(config.get('retrieval', 'k'))
-rates = config.get('retrieval', 'rates').split(",")
-rates = [float(rate) for rate in rates]
-entity_ks = config.get('retrieval', 'entity_ks').split(",")
-entity_ks = [int(entity_k) for entity_k in entity_ks]
-entity_fields_thresholds = json.loads(config.get('retrieval', 'entity_fields_thresholds')) #[{"title": 4, "SUMMARY": 5}, {"APPROACHES": 3}]
-collection_ks = config.get('retrieval', 'collection_ks').split(",")
-collection_ks = [int(collection_k) for collection_k in collection_ks]
-retrieval_result_path = config.get('retrieval', 'retrieval_result_path')
+def retrieval_and_evaluation(question_num):
+  # Perform retrieval and evaluation
+  logger.info(f"Performing retrieval and evaluation {dataset_name}, {question_num} questions")
+  k = int(config.get('retrieval', 'k'))
+  rates = config.get('retrieval', 'rates').split(",")
+  rates = [float(rate) for rate in rates]
+  entity_ks = config.get('retrieval', 'entity_ks').split(",")
+  entity_ks = [int(entity_k) for entity_k in entity_ks]
+  entity_fields_thresholds = json.loads(config.get('retrieval', 'entity_fields_thresholds')) #[{"title": 4, "SUMMARY": 5}, {"APPROACHES": 3}]
+  collection_ks = config.get('retrieval', 'collection_ks').split(",")
+  collection_ks = [int(collection_k) for collection_k in collection_ks]
+  retrieval_result_path = config.get('retrieval', 'retrieval_result_path')
+  if not os.path.exists(os.path.dirname(retrieval_result_path)):
+    os.makedirs(os.path.dirname(retrieval_result_path))
 
-for question in tqdm(dataset_loader.dataset.qas):
-  # Vectorize question
-  question_text = question["question"]
-  question_vector = embedding_model.get_embedding_dense([question_text])[0]
-  # Retrieval
-  collection_ids, collection_scores = retrieval.retrieve(question_vector, k, rates, entity_ks, entity_fields_thresholds, collection_ks)
-  # Evaluation
-  
+  recall = 0
+  precision = 0
+  f1 = 0
+  invalid_question_num = 0
+  for question in dataset_loader.dataset.qas[:question_num]:
+    # Vectorize question
+    question_text = question["question"]
+    question_vector = embedding_model.get_embedding_dense([question_text])[0]
+    # Retrieval
+    collection_ids, collection_scores = retrieval.retrieve(question_vector, k, rates, entity_ks, entity_fields_thresholds, collection_ks)
+    collection_ids = [int(collection_id) for collection_id in collection_ids]
+    collection_scores = [float(collection_score) for collection_score in collection_scores]
+    # Save retrieval result
+    with open(retrieval_result_path, 'a') as f:
+      json.dump({"question": question_text, "collection_ids": collection_ids, "collection_scores": collection_scores, "collection_content": [dataset_loader.dataset.collections[collection_id]["content"] for collection_id in collection_ids]}, f, ensure_ascii=False)
+      f.write("\n")
+    # Evaluation
+    # compute recall and precision
+    hit = 0 #The number of positive samples included in the recall results
+    correct_set = set() #The result set that contains positive samples in the recall results
+    if dataset_name == "qasper":
+      for evidence in question["highlight_evidence"]:
+        for collection_id in collection_ids:
+          if evidence in dataset_loader.dataset.collections[collection_id]["content"]:
+            hit += 1
+            correct_set.add(collection_id)
+            break
+      if len(question["highlight_evidence"]) == 0:
+        invalid_question_num += 1
+      else:
+        recall_one = hit / len(question["highlight_evidence"])
+        precision_one = len(correct_set) / len(collection_ids)
+        recall += recall_one
+        precision += precision_one
+        # compute f1
+        if recall_one > 0 and precision_one > 0:
+          f1 += 2 * recall_one * precision_one / (recall_one + precision_one)
+        else:
+          f1 += 0
+        logger.info(f"Question: {question_text}, Hit: {hit}, Recall: {recall_one}, Precision: {precision_one}")
+    else:
+      raise ValueError("Dataset {} not supported".format(dataset_name))
+  logger.info("Retrieval and evaluation done")
+  recall /= (question_num - invalid_question_num)
+  precision /= (question_num - invalid_question_num)
+  f1 /= (question_num - invalid_question_num)
+  logger.info(f"Invalid question num: {invalid_question_num}, valid question num: {question_num - invalid_question_num}")
+  logger.info("Recall: {}, Precision: {}, F1: {}".format(recall, precision, f1))
+  return recall, precision, f1
 
+if __name__ == "__main__":
+  question_num = int(config.getint('retrieval', 'question_num'))
+  retrieval_and_evaluation(question_num)

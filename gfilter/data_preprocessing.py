@@ -46,6 +46,31 @@ class QasperDatasetLoader:
         self.qas.append({"question": question_prefix + question, "answer": answer, "evidence": evidence, "highlight_evidence": highlight_evidence, "metadata": metadata})
     logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
 
+class FinancialDatasetLoader:
+  '''
+  FinancialDatasetLoader is a class that loads the financial-qa dataset from the parquet file.
+  Financial-qa dataset is a dataset about financial.
+  '''
+  def __init__(self, dataset_path, dataset_name):
+    self.dataset_path = dataset_path
+    self.dataset_name = dataset_name
+    import pyarrow.parquet as pq
+    self.dataset = pq.read_table(self.dataset_path).to_pylist()
+    self.collection = []
+    self.load_collections()
+    self.qas = []
+    self.load_qas()
+
+  def load_collections(self):
+    for item in self.dataset:
+      self.collection.append({"content": "Here is some information about " + item["ticker: "] + item["context"], "metadata": {"title": item["ticker"]}})
+    logger.info("Loaded {} collections from {}".format(len(self.collection), self.dataset_name))
+
+  def load_qas(self):
+    for item in self.dataset:
+      self.qas.append({"question": "Here is a question about " + item["ticker: "] + item["question"], "answer": item["answer"], "evidence": [item["context"]], "metadata": {"title": item["ticker"]}})
+    logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
+
 class DatasetLoader:
   def __init__(self, dataset_path, dataset_name):
     if dataset_name == "qasper":

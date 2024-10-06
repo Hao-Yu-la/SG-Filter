@@ -197,7 +197,9 @@ class EntityVectorIndex:
           self.entity_field_index[field_i].add_vectors([vectors[i]])
           self.id_map[field_i][self.entity_field_index[field_i].index.ntotal - 1] = entity_ids[i]
         else:
-          raise ValueError(f"Invalid entity field: {field_i}")
+          # raise ValueError(f"Invalid entity field: {field_i}")
+          logger.error(f"Invalid entity field: {field_i}")
+          continue
     except Exception as e:
       logger.error(f"Error when adding vectors: {e}, vectors: {vectors}, entity_fields: {entity_fields}, entity_ids: {entity_ids}")
       
@@ -211,7 +213,7 @@ class EntityVectorIndex:
         if threshold > self.entity_field_index[field].index.ntotal:
           threshold = self.entity_field_index[field].index.ntotal
         distances, indices = self.entity_field_index[field].search_vectors(query, threshold)
-        results.extend([(self.id_map[field][index], distance) for index, distance in zip(indices[0], distances[0])])
+        results.extend([(self.id_map[field][str(index)], distance) for index, distance in zip(indices[0], distances[0])])
       else:
         raise ValueError(f"Invalid entity field: {field}")
     results.sort(key=lambda x: x[1], reverse=True)

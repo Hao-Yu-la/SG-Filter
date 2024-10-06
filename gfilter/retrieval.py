@@ -1,5 +1,5 @@
 import logging
-import index
+from . import index
 
 logger = logging.getLogger('my_logger')
 
@@ -37,7 +37,7 @@ class Retrieval:
     for rate, entity_k, entity_fields_threshold, collection_k in zip(rates, entity_ks, entity_fields_thresholds, collection_ks):
       if rate == 1: #no entity search, directly search collections
         # Search collections
-        collection_scores, collection_ids = index.collection_index.search_vectors(query_vector, k)
+        collection_scores, collection_ids = self.collection_index.search_vectors(query_vector, k)
         # Append the results
         append_num = 0
         for collection_score, collection_id in zip(collection_scores[0], collection_ids[0]):
@@ -55,7 +55,7 @@ class Retrieval:
         # Entity graph search
         filter_result = self.entity_graph.search_entity_graph([entity_id for entity_id, _ in entity_result], [entity_score for _, entity_score in entity_result], rate * self.collection_num)
         # Search collections
-        collection_scores, collection_ids = index.collection_index.search_after_filter(query_vector, k, filter_result)
+        collection_scores, collection_ids = self.collection_index.search_after_filter(query_vector, k, filter_result)
         # Append the results
         append_num = 0
         for collection_score, collection_id in zip(collection_scores[0], collection_ids[0]):

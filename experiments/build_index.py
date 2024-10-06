@@ -21,43 +21,7 @@ logger.info(f"Loading dataset {dataset_name} from {dataset_path}")
 dataset_loader = gfilter.data_preprocessing.DatasetLoader(dataset_path, dataset_name)
 logger.info(f"Loaded dataset {dataset_name} collections from {dataset_name}")
 
-# Extract entitys from collections
-logger.info("Extracting entitys from collections")
-entity_extractor = gfilter.entity_extraction.EntityExtractor(config.get('entity_extractor', 'model_name'), config.get('entity_extractor', 'api_key'), config.get('entity_extractor', 'api_base'), config.get('entity_extractor', 'api_version'), config.get('entity_extractor', 'entity_types'), output_filename=config.get('entity_extractor', 'entity_path'))
-title_entity_names = {}
-title_entity_fields = {}
-title_chunk_ids = {}
-if dataset_name == "qasper":
-  # Extract entitys from abstract, Introduction, Conclusion, Conclusions
-  # Think of a paper as a text node
-  for collection_id in tqdm(range(len(dataset_loader.dataset.collections)), desc="Extracting entitys from collections"):
-    if title_chunk_ids.get(dataset_loader.dataset.collections[collection_id]["metadata"]["title"], None) is None:
-      title_chunk_ids[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
-    title_chunk_ids[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].append(collection_id)
-    if dataset_loader.dataset.collections[collection_id]["metadata"]["section_name"] in ["abstract", "Introduction", "Conclusion", "Conclusions"]:
-      entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(dataset_loader.dataset.collections[collection_id]["content"])
-      if title_entity_names.get(dataset_loader.dataset.collections[collection_id]["metadata"]["title"], None) is None:
-        title_entity_names[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
-        title_entity_fields[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
-      title_entity_names[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].extend(entity_names)
-      title_entity_fields[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].extend(entity_fields)
-else:
-  raise ValueError("Dataset {} not supported".format(dataset_name))
-logger.info("Extracted entitys from collections")
-
-# Build entity graph
-logger.info("Building entity graph")
-entity_graph = gfilter.index.EntityGraph()
-for title in tqdm(title_entity_names.keys(), desc="Building entity graph"):
-  entity_graph.add_entity_and_text(title_entity_names[title], title_chunk_ids[title][0], title, fields_list=title_entity_fields[title], chunks_ids=title_chunk_ids[title])
-logger.info("Built entity graph")
-entity_graph_path = config.get('index', 'entity_graph_path')
-if not os.path.exists(entity_graph_path):
-  os.makedirs(entity_graph_path)
-entity_graph.save_graph(entity_graph_path + "entity_graph.pkl", entity_graph_path + "entity_map.json")
-logger.save("Saved entity graph to {}".format(entity_graph_path))
-
-# Vectorize entities
+# Init embedding model
 logger.info("Init embedding model")
 embed_model_name = config.get('embed_model', 'embed_model_name')
 dim = int(config.get('embed_model', 'dim'))
@@ -65,35 +29,84 @@ if embed_model_name == "bge-m3":
   embedding_model = gfilter.vectorization.Bgem3Embedding(config.get('embed_model', 'embed_model_path'))
 else:
   raise ValueError("Embedding model {} not supported".format(embed_model_name))
-logger.info("Vectorizing entities")
-nodes = list(entity_graph.graph.nodes(data=True))
-entity_embeddings = embedding_model.get_embedding_dense([node[1]['name'] for node in nodes])
-logger.info("Vectorized entities")
 
-# Build entity index
-logger.info("Building entity index")
-entity_index = gfilter.index.EntityVectorIndex(dim, config.get('entity_extractor', 'entity_types').split(",") + ["title"])
-entity_index.add_vectors(entity_embeddings, [node[1]['fields'] for node in nodes], [node[0] for node in nodes])
-logger.info("Built entity index")
-entity_index_path = config.get('index', 'entity_index_path')
-if not os.path.exists(entity_index_path):
-  os.makedirs(entity_index_path)
-entity_index.save_index(entity_index_path + "entity_index")
-logger.info("Saved entity index to {}".format(entity_index_path))
+def build_entity_graph():
+  # Extract entitys from collections
+  logger.info("Extracting entitys from collections")
+  entity_extractor = gfilter.entity_extraction.EntityExtractor(config.get('entity_extractor', 'model_name'), config.get('entity_extractor', 'api_key'), config.get('entity_extractor', 'api_base'), config.get('entity_extractor', 'api_version'), config.get('entity_extractor', 'entity_types'), output_filename=config.get('entity_extractor', 'entity_path'))
+  title_entity_names = {}
+  title_entity_fields = {}
+  title_chunk_ids = {}
+  if dataset_name == "qasper":
+    # Extract entitys from abstract, Introduction, Conclusion, Conclusions
+    # Think of a paper as a text node
+    for collection_id in tqdm(range(len(dataset_loader.dataset.collections)), desc="Extracting entitys from collections"):
+      if title_chunk_ids.get(dataset_loader.dataset.collections[collection_id]["metadata"]["title"], None) is None:
+        title_chunk_ids[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
+      title_chunk_ids[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].append(collection_id)
+      if dataset_loader.dataset.collections[collection_id]["metadata"]["section_name"] in ["abstract", "Introduction", "Conclusion", "Conclusions"]:
+        entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(dataset_loader.dataset.collections[collection_id]["content"])
+        if title_entity_names.get(dataset_loader.dataset.collections[collection_id]["metadata"]["title"], None) is None:
+          title_entity_names[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
+          title_entity_fields[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
+        title_entity_names[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].extend(entity_names)
+        title_entity_fields[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].extend(entity_fields)
+  else:
+    raise ValueError("Dataset {} not supported".format(dataset_name))
+  logger.info("Extracted entitys from collections")
 
-# Vectorize collections
-logger.info("Vectorizing collections")
-collections = [collection["content"] for collection in dataset_loader.dataset.collections]
-collection_vectors = embedding_model.get_embedding_dense(collections)
-logger.info("Vectorized collections")
+  # Build entity graph
+  logger.info("Building entity graph")
+  entity_graph = gfilter.index.EntityGraph()
+  for title in tqdm(title_entity_names.keys(), desc="Building entity graph"):
+    entity_graph.add_entity_and_text(title_entity_names[title], title_chunk_ids[title][0], title, fields_list=title_entity_fields[title], chunks_ids=title_chunk_ids[title])
+  logger.info("Built entity graph")
+  entity_graph_path = config.get('index', 'entity_graph_path')
+  if not os.path.exists(entity_graph_path):
+    os.makedirs(entity_graph_path)
+  entity_graph.save_graph(entity_graph_path + "entity_graph.pkl", entity_graph_path + "entity_map.json")
+  logger.info("Saved entity graph to {}".format(entity_graph_path))
+  logger.info("Entity graph contains {} nodes and {} edges, and have {} title entities.".format(entity_graph.graph.number_of_nodes(), entity_graph.graph.number_of_edges(), len(title_entity_names.keys())))
 
-# Build collection index
-logger.info("Building collection index")
-collection_index = gfilter.index.VectorIndex(dim)
-collection_index.add_vectors(collection_vectors)
-logger.info("Built collection index")
-collection_index_path = config.get('index', 'collection_index_path')
-if not os.path.exists(collection_index_path):
-  os.makedirs(collection_index_path)
-collection_index.save_index(collection_index_path + "collection_index")
-logger.info("Saved collection index to {}".format(collection_index_path))
+def build_entity_index():
+  # Vectorize entities
+  entity_graph = gfilter.index.EntityGraph()
+  entity_graph.load_graph(config.get('index', 'entity_graph_path') + "entity_graph.pkl", config.get('index', 'entity_graph_path') + "entity_map.json")
+  logger.info("Vectorizing entities")
+  nodes = list(entity_graph.graph.nodes(data=True))
+  entity_embeddings = embedding_model.get_embedding_dense([node[1]['name'] for node in nodes])
+  logger.info("Vectorized {} entities.".format(len(entity_embeddings)))
+
+  # Build entity index
+  logger.info("Building entity index")
+  entity_index = gfilter.index.EntityVectorIndex(dim, config.get('entity_extractor', 'entity_types').split(",") + ["title"])
+  entity_index.add_vectors(entity_embeddings, [node[1]['fields'] for node in nodes], [node[0] for node in nodes])
+  logger.info("Built entity index")
+  entity_index_path = config.get('index', 'entity_index_path')
+  if not os.path.exists(entity_index_path):
+    os.makedirs(entity_index_path)
+  entity_index.save_index(entity_index_path + "entity_index")
+  logger.info("Saved entity index to {}".format(entity_index_path))
+
+def build_collection_index():
+  # Vectorize collections
+  logger.info("Vectorizing collections")
+  collections = [collection["content"] for collection in dataset_loader.dataset.collections]
+  collection_vectors = embedding_model.get_embedding_dense(collections)
+  logger.info("Vectorized collections")
+
+  # Build collection index
+  logger.info("Building collection index")
+  collection_index = gfilter.index.VectorIndex(dim)
+  collection_index.add_vectors(collection_vectors)
+  logger.info("Built collection index")
+  collection_index_path = config.get('index', 'collection_index_path')
+  if not os.path.exists(collection_index_path):
+    os.makedirs(collection_index_path)
+  collection_index.save_index(collection_index_path + "collection_index")
+  logger.info("Saved collection index to {}".format(collection_index_path))
+
+if __name__ == "__main__":
+  # build_entity_graph()
+  build_entity_index()
+  # build_collection_index()

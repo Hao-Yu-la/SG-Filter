@@ -211,9 +211,10 @@ class EntityExtractor:
         relationship_strengths = re.findall(r'"relationship_strength":(\w+)', output)
         if len(entity_names) != len(entity_types):
           raise ValueError("entity_names and entity_types have different lengths, output: {}".format(output))
-        for entity_type in entity_types:
+        for entity_name, entity_type in zip(entity_names, entity_types):
           if entity_type not in self.entity_types:
-            raise ValueError("entity_type {} not in entity_types {}".format(entity_type, self.entity_types))
+            # raise ValueError("entity_type {} not in entity_types {}".format(entity_type, self.entity_types))
+            logger.error("entity {} entity_type {} not in entity_types {}".format(entity_name, entity_type, self.entity_types))
         if self.output_filename:
           with open(self.output_filename, 'a') as f:
             json.dump({"text": text, "entity_names": entity_names, "entity_types": entity_types, "source_entities": source_entities, "target_entities": target_entities, "relationship_descriptions": relationship_descriptions, "relationship_strengths": relationship_strengths}, f, ensure_ascii=False)
