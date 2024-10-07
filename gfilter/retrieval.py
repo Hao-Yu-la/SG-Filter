@@ -34,6 +34,7 @@ class Retrieval:
     # Multi recall path
     collection_ids_all = []
     collection_scores_all = []
+    filter_result_all = {}
     for rate, entity_k, entity_fields_threshold, collection_k in zip(rates, entity_ks, entity_fields_thresholds, collection_ks):
       if rate == 1: #no entity search, directly search collections
         # Search collections
@@ -49,11 +50,15 @@ class Retrieval:
               break
         if append_num < collection_k:
           raise ValueError(f"The number of collections retrieved when rate={rate} is less than the collection_k: {collection_k}")
+        logger.info(f"Rate={rate}: collection result {collection_ids_all[-collection_k:]}")
+        filter_result_all[rate] = []
       else:
         # Search entities
         entity_result = self.entity_index.search_vectors(query_vector, entity_k, entity_fields_threshold)
+        logger.info(f"Rate={rate}: entity result: {entity_result}")
         # Entity graph search
         filter_result = self.entity_graph.search_entity_graph([entity_id for entity_id, _ in entity_result], [entity_score for _, entity_score in entity_result], rate * self.collection_num)
+        logger.info(f"Rate={rate}: filter result: {filter_result}")
         # Search collections
         collection_scores, collection_ids = self.collection_index.search_after_filter(query_vector, k, filter_result)
         # Append the results
@@ -67,4 +72,9 @@ class Retrieval:
               break
         if append_num < collection_k:
           raise ValueError(f"The number of collections retrieved when rate={rate} is less than the collection_k: {collection_k}")
-    return collection_ids_all, collection_scores_all
+        logger.info(f"Rate={rate}: collection result {collection_ids_all[-collection_k:]}")
+        filter_result_all[rate] = filter_result
+    
+    if len(collection_ids_all) < k:
+      raise ValueError(f"The number of collections retrieved is less than the k: {k}")
+    return collection_ids_all, collection_scores_all, filter_result_all

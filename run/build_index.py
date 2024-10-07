@@ -51,6 +51,54 @@ def build_entity_graph():
           title_entity_fields[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
         title_entity_names[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].extend(entity_names)
         title_entity_fields[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].extend(entity_fields)
+  elif dataset_name == "financial":
+    # Extract entitys from content
+    # Think of text segments belonging to the same ticker as a text node
+    batch_size = 5 #Concatenate multiple text segments for entity extraction
+    batch_str = []
+    for collection_id in tqdm(range(len(dataset_loader.dataset.collections)), desc="Extracting entitys from collections"):
+      if title_chunk_ids.get(dataset_loader.dataset.collections[collection_id]["metadata"]["title"], None) is None:
+        title_chunk_ids[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
+      title_chunk_ids[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].append(collection_id)
+      if len(batch_str) == 0 or dataset_loader.dataset.collections[collection_id]["metadata"]["title"] == batch_str[-1][0]:
+        batch_str.append((dataset_loader.dataset.collections[collection_id]["metadata"]["title"], dataset_loader.dataset.collections[collection_id]["content"]))
+        if len(batch_str) >= batch_size:
+          entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(" ".join([item[1] for item in batch_str]))
+          if title_entity_names.get(batch_str[0][0], None) is None:
+            title_entity_names[batch_str[0][0]] = []
+            title_entity_fields[batch_str[0][0]] = []
+          title_entity_names[batch_str[0][0]].extend(entity_names)
+          title_entity_fields[batch_str[0][0]].extend(entity_fields)
+          batch_str = []
+      else:
+        entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(" ".join([item[1] for item in batch_str]))
+        if title_entity_names.get(batch_str[0][0], None) is None:
+          title_entity_names[batch_str[0][0]] = []
+          title_entity_fields[batch_str[0][0]] = []
+        title_entity_names[batch_str[0][0]].extend(entity_names)
+        title_entity_fields[batch_str[0][0]].extend(entity_fields)
+        batch_str = [(dataset_loader.dataset.collections[collection_id]["metadata"]["title"], dataset_loader.dataset.collections[collection_id]["content"])]
+    if len(batch_str) > 0:
+      entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(" ".join([item[1] for item in batch_str]))
+      if title_entity_names.get(batch_str[0][0], None) is None:
+        title_entity_names[batch_str[0][0]] = []
+        title_entity_fields[batch_str[0][0]] = []
+      title_entity_names[batch_str[0][0]].extend(entity_names)
+      title_entity_fields[batch_str[0][0]].extend(entity_fields)
+  elif dataset_name == "medical":
+    # Extract entitys from content
+    # Think of text segments ralated to the same disease as a text node
+    title_chunk_ids = dataset_loader.dataset.title_chunk_ids
+    for collection_id in tqdm(range(len(dataset_loader.dataset.collections)), desc="Extracting entitys from collections"):
+      entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(dataset_loader.dataset.collections[collection_id]["content"])
+      for key, value in title_chunk_ids.items():
+        if collection_id in value:
+          if title_entity_names.get(key, None) is None:
+            title_entity_names[key] = []
+            title_entity_fields[key] = []
+          title_entity_names[key].extend(entity_names)
+          title_entity_fields[key].extend(entity_fields)
+          break
   else:
     raise ValueError("Dataset {} not supported".format(dataset_name))
   logger.info("Extracted entitys from collections")
@@ -107,6 +155,6 @@ def build_collection_index():
   logger.info("Saved collection index to {}".format(collection_index_path))
 
 if __name__ == "__main__":
-  # build_entity_graph()
+  build_entity_graph()
   build_entity_index()
-  # build_collection_index()
+  build_collection_index()

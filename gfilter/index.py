@@ -150,17 +150,18 @@ class VectorIndex:
       k = self.index.ntotal
     return self.index.search(np.array([query], dtype=np.float32), k)
 
-  def search_after_filter(self, query, k, filter_ids):
+  def search_after_filter(self, query, k, filter_ids: list):
     '''
     Searches vectors in the index after filtering. The query parameter is a query vector. The k parameter is used to set the number of nearest neighbors to search. The filter_ids parameter is a id list of filter results.
     '''
     n_vectors = self.index.reconstruct_n(0, self.index.ntotal)
-    filter_vectors = [n_vectors[i] for i in filter_ids]
     filter_index = faiss.IndexFlatIP(self.dim)
-    filter_index.add(np.array(filter_vectors, dtype=np.float32))
+    filter_index.add(n_vectors[filter_ids])
     if k > filter_index.ntotal:
       k = filter_index.ntotal
-    return filter_index.search(np.array([query], dtype=np.float32), k)
+    distance, index = filter_index.search(np.array([query], dtype=np.float32), k)
+    index = np.array(filter_ids)[index]
+    return distance, index
   
   def save_index(self, index_file_path):
     '''

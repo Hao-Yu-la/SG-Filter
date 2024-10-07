@@ -1,4 +1,5 @@
-config.ini
+*config.ini
+!test_config.ini
 dataset/
 embed_models/
 other/

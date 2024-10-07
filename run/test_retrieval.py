@@ -33,7 +33,7 @@ if embed_model_name == "bge-m3":
   embedding_model = gfilter.vectorization.Bgem3Embedding(config.get('embed_model', 'embed_model_path'))
 else:
   raise ValueError("Embedding model {} not supported".format(embed_model_name))
-logger.info("Initialized retrieval and vectorizer")
+logger.info("Initialized retrieval and vectorizer {}".format(embed_model_name))
 
 def retrieval_and_evaluation(question_num):
   # Perform retrieval and evaluation
@@ -49,17 +49,19 @@ def retrieval_and_evaluation(question_num):
   retrieval_result_path = config.get('retrieval', 'retrieval_result_path')
   if not os.path.exists(os.path.dirname(retrieval_result_path)):
     os.makedirs(os.path.dirname(retrieval_result_path))
+  logger.info(f"Parameter k: {k}, rates: {rates}, entity_ks: {entity_ks}, entity_fields_thresholds: {entity_fields_thresholds}, collection_ks: {collection_ks}, retrieval_result_path: {retrieval_result_path}")
 
   recall = 0
   precision = 0
   f1 = 0
+  recall_filter = {rate: 0 for rate in rates}
   invalid_question_num = 0
   for question in dataset_loader.dataset.qas[:question_num]:
     # Vectorize question
     question_text = question["question"]
     question_vector = embedding_model.get_embedding_dense([question_text])[0]
     # Retrieval
-    collection_ids, collection_scores = retrieval.retrieve(question_vector, k, rates, entity_ks, entity_fields_thresholds, collection_ks)
+    collection_ids, collection_scores, filter_results = retrieval.retrieve(question_vector, k, rates, entity_ks, entity_fields_thresholds, collection_ks)
     collection_ids = [int(collection_id) for collection_id in collection_ids]
     collection_scores = [float(collection_score) for collection_score in collection_scores]
     # Save retrieval result
@@ -70,6 +72,7 @@ def retrieval_and_evaluation(question_num):
     # compute recall and precision
     hit = 0 #The number of positive samples included in the recall results
     correct_set = set() #The result set that contains positive samples in the recall results
+    hit_filter = {rate: 0 for rate in rates} #The number of positive samples included in the filter results
     if dataset_name == "qasper":
       for evidence in question["highlight_evidence"]:
         for collection_id in collection_ids:
@@ -77,6 +80,14 @@ def retrieval_and_evaluation(question_num):
             hit += 1
             correct_set.add(collection_id)
             break
+        for rate in rates:
+          if rate == 1:
+            hit_filter[rate] += 1
+          else:
+            for collection_id in filter_results[rate]:
+              if evidence in dataset_loader.dataset.collections[collection_id]["content"]:
+                hit_filter[rate] += 1
+                break
       if len(question["highlight_evidence"]) == 0:
         invalid_question_num += 1
       else:
@@ -85,11 +96,12 @@ def retrieval_and_evaluation(question_num):
         recall += recall_one
         precision += precision_one
         # compute f1
-        if recall_one > 0 and precision_one > 0:
-          f1 += 2 * recall_one * precision_one / (recall_one + precision_one)
-        else:
-          f1 += 0
-        logger.info(f"Question: {question_text}, Hit: {hit}, Recall: {recall_one}, Precision: {precision_one}")
+        if hit > 0 :
+          f1_one = 2 * recall_one * precision_one / (recall_one + precision_one)
+          f1 += f1_one
+        for rate in rates:
+          recall_filter[rate] += hit_filter[rate] / len(question["highlight_evidence"])
+        logger.info(f"Question: {question_text}, Hit: {hit}, Recall: {recall_one}, Precision: {precision_one}, F1: {f1_one}, Hit filter: {hit_filter}")
     else:
       raise ValueError("Dataset {} not supported".format(dataset_name))
   logger.info("Retrieval and evaluation done")
@@ -97,8 +109,8 @@ def retrieval_and_evaluation(question_num):
   precision /= (question_num - invalid_question_num)
   f1 /= (question_num - invalid_question_num)
   logger.info(f"Invalid question num: {invalid_question_num}, valid question num: {question_num - invalid_question_num}")
-  logger.info("Recall: {}, Precision: {}, F1: {}".format(recall, precision, f1))
-  return recall, precision, f1
+  logger.info("Recall: {}, Precision: {}, F1: {}, Recall_filter: {}".format(recall, precision, f1, recall_filter))
+  return recall, precision, f1, recall_filter
 
 if __name__ == "__main__":
   question_num = int(config.getint('retrieval', 'question_num'))

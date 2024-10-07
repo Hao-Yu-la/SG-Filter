@@ -56,34 +56,78 @@ class FinancialDatasetLoader:
     self.dataset_name = dataset_name
     import pyarrow.parquet as pq
     self.dataset = pq.read_table(self.dataset_path).to_pylist()
-    self.collection = []
+    self.collections = []
     self.load_collections()
     self.qas = []
     self.load_qas()
 
   def load_collections(self):
     for item in self.dataset:
-      self.collection.append({"content": "Here is some information about " + item["ticker: "] + item["context"], "metadata": {"title": item["ticker"]}})
-    logger.info("Loaded {} collections from {}".format(len(self.collection), self.dataset_name))
+      self.collections.append({"content": "Here is some information about " + item["ticker"] + ": " + item["context"], "metadata": {"title": item["ticker"]}})
+    logger.info("Loaded {} collections from {}".format(len(self.collections), self.dataset_name))
 
   def load_qas(self):
     for item in self.dataset:
-      self.qas.append({"question": "Here is a question about " + item["ticker: "] + item["question"], "answer": item["answer"], "evidence": [item["context"]], "metadata": {"title": item["ticker"]}})
+      self.qas.append({"question": "Here is a question about " + item["ticker"] + ": " + item["question"], "answer": item["answer"], "evidence": [item["context"]], "metadata": {"title": item["ticker"]}})
     logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
+
+class MedicalDatasetLoader:
+  '''
+  MedicalDatasetLoader is a class that loads the medical-qa dataset from the jsonl file.
+  Medical-qa dataset is a dataset about medical.
+  '''
+  def __init__(self, dataset_path, dataset_name):
+    self.dataset_path = dataset_path
+    self.dataset_name = dataset_name
+    self.dataset_default = []
+    with open(dataset_path + 'default.jsonl', 'r') as f:
+      for line in f:
+        self.dataset_default.append(json.loads(line))
+    self.dataset_corpus = []
+    self.dataset_corpus_ids = {}
+    with open(dataset_path + 'corpus.jsonl', 'r') as f:
+      for line in f:
+        self.dataset_corpus.append(json.loads(line))
+    self.dataset_queries = []
+    with open(dataset_path + 'queries.jsonl', 'r') as f:
+      for line in f:
+        self.dataset_queries.append(json.loads(line))
+    with open(dataset_path + 'title_chunk_ids.json', 'r') as f:
+      self.title_chunk_ids = json.load(f)
+    self.collections = []
+    self.load_collections()
+    self.qas = []
+    self.load_qas()
+
+  def load_collections(self):
+    for item in self.dataset_corpus:
+      self.collections.append({"content": item["text"]})
+      self.dataset_corpus_ids[item["_id"]] = len(self.collections) - 1
+    logger.info("Loaded {} collections from {}".format(len(self.collections), self.dataset_name))
+
+  def load_qas(self):
+    for item in self.dataset_queries:
+      evidence_id = []
+      for qa in self.dataset_default:
+        if qa["query-id"] == item["_id"]:
+          evidence_id.append(self.dataset_corpus_ids[qa["corpus-id"]])
+      self.qas.append({"question": item["text"], "evidence": [self.collections[evidence_id_one]["content"] for evidence_id_one in evidence_id], "evidence_id": evidence_id})
+    logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))     
 
 class DatasetLoader:
   def __init__(self, dataset_path, dataset_name):
     if dataset_name == "qasper":
       self.dataset = QasperDatasetLoader(dataset_path, dataset_name)
+    elif dataset_name == "financial":
+      self.dataset = FinancialDatasetLoader(dataset_path, dataset_name)
+    elif dataset_name == "medical":
+      self.dataset = MedicalDatasetLoader(dataset_path, dataset_name)
     else:
       raise ValueError("Dataset {} not supported".format(dataset_name))
 
 if __name__ == "__main__":
-  import configparser
-  config = configparser.ConfigParser()
-  config.read('../config.ini')
-  dataset_path = config.get('dataset', 'dataset_path')
-  dataset_name = config.get('dataset', 'dataset_name')
-  dataset = QasperDatasetLoader("../" + dataset_path, dataset_name)
-  print(dataset.collections[0])
-  print(dataset.qas[0])
+  dataset_path = "../dataset/medical/"
+  dataset_name = "medical"
+  dataset_loader = DatasetLoader(dataset_path, dataset_name)
+  print(dataset_loader.dataset.collections[0])
+  print(dataset_loader.dataset.qas[0])
