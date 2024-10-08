@@ -126,8 +126,10 @@ class DatasetLoader:
       raise ValueError("Dataset {} not supported".format(dataset_name))
 
 if __name__ == "__main__":
-  dataset_path = "../dataset/medical/"
-  dataset_name = "medical"
+  dataset_path = "../dataset/financial/train-00000-of-00001.parquet"
+  dataset_name = "financial"
+  # dataset_path = "../dataset/medical/"
+  # dataset_name = "medical"
   dataset_loader = DatasetLoader(dataset_path, dataset_name)
   print(dataset_loader.dataset.collections[0])
   print(dataset_loader.dataset.qas[0])

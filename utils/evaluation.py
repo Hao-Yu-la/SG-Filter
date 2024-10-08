@@ -22,7 +22,7 @@ class AnswerGenerator:
       deployment_name=self.model_name,
       openai_api_key=self.api_key,
       openai_api_type="azure",
-      max_tokens=2048,
+      max_tokens=4096,
       temperature=0
     )
     self.output_filename = output_filename
@@ -32,15 +32,15 @@ class AnswerGenerator:
       if not os.path.exists(os.path.dirname(self.output_filename)):
         os.makedirs(os.path.dirname(self.output_filename))
 
-  def answer(self, question, related_collections: list):
+  def answer(self, question, related_collections: list[str]):
     '''
     answer is a method that generates the answer to the question based on retrieval results.
     '''
     related_collections_str = ""
     for collection in related_collections:
-      related_collections_str += collection["content"] + "\n"
+      related_collections_str += collection + "\n"
     answer_prompt = f'''
-      As an accomplished researcher in natural language processing, you possess outstanding abilities in scholarly literature analysis and refined Q&A skills. The user will present a question and supplementary texts. Carefully scrutinize the associated text and contemplate the queried information. Your response should be thorough and comprehensive.
+      You are a reading comprehension expert with excellent paper reading and question answer skills, good at text reading, text understanding, and can answer relevant questions based on supplementary text. Below the user will provide you with the question and the relevant texts. You need to carefully read the relevant text, carefully think about the answer to the question. Please provide an accurate, concise and comprehensive answer.
       Please answer the question according to the relevant text below:
       question: {question}
       relevant text: [
@@ -48,6 +48,7 @@ class AnswerGenerator:
       ]
     '''
     # You are an excellent researcher in the field of natural language processing, with excellent paper reading and question and answer skills. Below the user will provide you with the question and the relevant texts. You need to carefully read the relevant text and think about the answer to the question. Please provide a detailed and comprehensive answer.
+    # As an accomplished researcher in natural language processing, you possess outstanding abilities in scholarly literature analysis and refined Q&A skills. The user will present a question and supplementary texts. Carefully scrutinize the associated text and contemplate the queried information. Your response should be thorough and comprehensive.
 
     retry_count = 0
     while retry_count < self.max_retries:
@@ -57,6 +58,7 @@ class AnswerGenerator:
         if self.output_filename:
           with open(self.output_filename, "a") as f:
             json.dump({"question": question, "related_collections": related_collections, "answer": output}, f, ensure_ascii=False)
+            f.write("\n")
         return output
       except Exception as e:
         logger.error(f"Error in answer when try {retry_count}: {e}")
@@ -91,7 +93,7 @@ class AnswerEvaluator:
       2. The standard answer 
       3. The fact about the question
       4. The answer provided by user
-      You should carefully read and analyze the answer provided by user and compare it with the standard answer, determine whether the user's answer is correct or false, and provide a detailed assessment and rationale, explaining your judgment. Only when the user's answer matches the standard answer can it be judged to be correct, otherwise it is wrong. Please provide the assessment in a standardized format: 
+      You should carefully read and analyze the answer provided by user and compare it with the standard answer, determine whether the user's answer is correct or false, and provide a detailed assessment and rationale, explaining your judgment. When the user's answer matches the standard answer can it be judged to be correct, otherwise it is wrong. If the answer contains correct information, but has some redundant information, it can also be judged to be correct. Please provide the assessment in a standardized format: 
       [Assessment]: Correct/False
       [Reasoning]: Provide detailed reasoning for the assessment.
       
@@ -131,7 +133,7 @@ class AnswerEvaluator:
       [Reasoning]: The user's answer did not give the correct answer.
     '''
 
-  def evaluate(self, question, standard_answer, facts, answer):
+  def evaluate(self, question, standard_answer, facts: list[str], answer):
     '''
     evaluate is a method that evaluates the answer to the question based on the standard answer.
     '''
@@ -156,12 +158,17 @@ class AnswerEvaluator:
       try:
         response = self.model([HumanMessage(content=input)])
         output = response.content
-        if self.output_filename:
-          with open(self.output_filename, "a") as f:
-            json.dump({"question": question, "standard_answer": standard_answer, "facts": facts, "answer": answer, "evaluation": output}, f, ensure_ascii=False)
         if "[Assessment]: Correct" in output:
+          if self.output_filename:
+            with open(self.output_filename, "a") as f:
+              json.dump({"question": question, "standard_answer": standard_answer, "facts": facts, "answer": answer, "evaluation": output, "judgement": True}, f, ensure_ascii=False)
+              f.write("\n")
           return True, output
         elif "[Assessment]: False" in output:
+          if self.output_filename:
+            with open(self.output_filename, "a") as f:
+              json.dump({"question": question, "standard_answer": standard_answer, "facts": facts, "answer": answer, "evaluation": output, "judgement": False}, f, ensure_ascii=False)
+              f.write("\n")
           return False, output
         else:
           raise Exception(f"The assessment is not in Correct/False: {output}")

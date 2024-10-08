@@ -33,7 +33,13 @@ else:
 def build_entity_graph():
   # Extract entitys from collections
   logger.info("Extracting entitys from collections")
-  entity_extractor = gfilter.entity_extraction.EntityExtractor(config.get('entity_extractor', 'model_name'), config.get('entity_extractor', 'api_key'), config.get('entity_extractor', 'api_base'), config.get('entity_extractor', 'api_version'), config.get('entity_extractor', 'entity_types'), output_filename=config.get('entity_extractor', 'entity_path'))
+  entity_extractor = gfilter.entity_extraction.EntityExtractor(
+    config.get('entity_extractor', 'model_name'), 
+    config.get('entity_extractor', 'api_key'), 
+    config.get('entity_extractor', 'api_base'), 
+    config.get('entity_extractor', 'api_version'), 
+    config.get('entity_extractor', 'entity_types'), 
+    output_filename=config.get('entity_extractor', 'entity_path'))
   title_entity_names = {}
   title_entity_fields = {}
   title_chunk_ids = {}

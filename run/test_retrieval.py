@@ -73,8 +73,12 @@ def retrieval_and_evaluation(question_num):
     hit = 0 #The number of positive samples included in the recall results
     correct_set = set() #The result set that contains positive samples in the recall results
     hit_filter = {rate: 0 for rate in rates} #The number of positive samples included in the filter results
-    if dataset_name == "qasper":
-      for evidence in question["highlight_evidence"]:
+    if dataset_name in ["qasper", "financial", "medical"]:
+      if dataset_name == "qasper":
+        evidences = question["highlight_evidence"]
+      else:
+        evidences = question["evidence"]
+      for evidence in evidences:
         for collection_id in collection_ids:
           if evidence in dataset_loader.dataset.collections[collection_id]["content"]:
             hit += 1
@@ -88,19 +92,21 @@ def retrieval_and_evaluation(question_num):
               if evidence in dataset_loader.dataset.collections[collection_id]["content"]:
                 hit_filter[rate] += 1
                 break
-      if len(question["highlight_evidence"]) == 0:
+      if len(evidences) == 0:
         invalid_question_num += 1
       else:
-        recall_one = hit / len(question["highlight_evidence"])
+        recall_one = hit / len(evidences)
         precision_one = len(correct_set) / len(collection_ids)
         recall += recall_one
         precision += precision_one
+        for rate in rates:
+          recall_filter[rate] += hit_filter[rate] / len(evidences)
         # compute f1
         if hit > 0 :
           f1_one = 2 * recall_one * precision_one / (recall_one + precision_one)
           f1 += f1_one
-        for rate in rates:
-          recall_filter[rate] += hit_filter[rate] / len(question["highlight_evidence"])
+        else:
+          f1_one = 0
         logger.info(f"Question: {question_text}, Hit: {hit}, Recall: {recall_one}, Precision: {precision_one}, F1: {f1_one}, Hit filter: {hit_filter}")
     else:
       raise ValueError("Dataset {} not supported".format(dataset_name))
@@ -108,6 +114,8 @@ def retrieval_and_evaluation(question_num):
   recall /= (question_num - invalid_question_num)
   precision /= (question_num - invalid_question_num)
   f1 /= (question_num - invalid_question_num)
+  for rate in rates:
+    recall_filter[rate] /= (question_num - invalid_question_num)
   logger.info(f"Invalid question num: {invalid_question_num}, valid question num: {question_num - invalid_question_num}")
   logger.info("Recall: {}, Precision: {}, F1: {}, Recall_filter: {}".format(recall, precision, f1, recall_filter))
   return recall, precision, f1, recall_filter

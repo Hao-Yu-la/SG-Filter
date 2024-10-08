@@ -203,7 +203,7 @@ class EntityExtractor:
       try:
         response = self.model([HumanMessage(content=input)])
         output = response.content
-        entity_names = re.findall(r'"entity_name":([^"]+)', output)
+        entity_names = re.findall(r'"entity_name":(.*?) "entity_type"', output)
         entity_types = re.findall(r'"entity_type":(\w+)', output)
         source_entities = re.findall(r'"source_entity":([^"]+)', output)
         target_entities = re.findall(r'"target_entity":([^"]+)', output)

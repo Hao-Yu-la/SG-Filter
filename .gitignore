@@ -5,3 +5,4 @@ embed_models/
 other/
 output/
 *.pyc
+temp*
