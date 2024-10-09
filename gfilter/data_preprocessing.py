@@ -21,7 +21,8 @@ class QasperDatasetLoader:
   def load_collections(self):
     for id, item in self.dataset.items():
       title = item['title']
-      collection_prefix = "In the paper " + title + ": "
+      # collection_prefix = "In the paper " + title + ": "
+      collection_prefix = ""
       abstract = item["abstract"]
       metadata = {"title": title, "section_name": "abstract"}
       self.collections.append({"content": collection_prefix + abstract, "metadata": metadata})
@@ -63,12 +64,12 @@ class FinancialDatasetLoader:
 
   def load_collections(self):
     for item in self.dataset:
-      self.collections.append({"content": "Here is some information about " + item["ticker"] + ": " + item["context"], "metadata": {"title": item["ticker"]}})
+      self.collections.append({"content": item["context"], "metadata": {"title": item["ticker"]}})
     logger.info("Loaded {} collections from {}".format(len(self.collections), self.dataset_name))
 
   def load_qas(self):
     for item in self.dataset:
-      self.qas.append({"question": "Here is a question about " + item["ticker"] + ": " + item["question"], "answer": item["answer"], "evidence": [item["context"]], "metadata": {"title": item["ticker"]}})
+      self.qas.append({"question": "About " + item["ticker"] + ": " + item["question"], "answer": item["answer"], "evidence": [item["context"]], "metadata": {"title": item["ticker"]}})
     logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
 
 class MedicalDatasetLoader:

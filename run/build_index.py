@@ -27,6 +27,8 @@ embed_model_name = config.get('embed_model', 'embed_model_name')
 dim = int(config.get('embed_model', 'dim'))
 if embed_model_name == "bge-m3":
   embedding_model = gfilter.vectorization.Bgem3Embedding(config.get('embed_model', 'embed_model_path'))
+elif embed_model_name == "m3e":
+  embedding_model = gfilter.vectorization.M3eEmbedding(config.get('embed_model', 'embed_model_path'))
 else:
   raise ValueError("Embedding model {} not supported".format(embed_model_name))
 
@@ -155,12 +157,12 @@ def build_collection_index():
   collection_index.add_vectors(collection_vectors)
   logger.info("Built collection index")
   collection_index_path = config.get('index', 'collection_index_path')
-  if not os.path.exists(collection_index_path):
-    os.makedirs(collection_index_path)
-  collection_index.save_index(collection_index_path + "collection_index")
+  if not os.path.exists(os.path.dirname(collection_index_path)):
+    os.makedirs(os.path.dirname(collection_index_path))
+  collection_index.save_index(collection_index_path)
   logger.info("Saved collection index to {}".format(collection_index_path))
 
 if __name__ == "__main__":
-  build_entity_graph()
+  # build_entity_graph()
   build_entity_index()
   build_collection_index()

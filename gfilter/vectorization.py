@@ -1,5 +1,6 @@
 import logging
 from FlagEmbedding import BGEM3FlagModel
+from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger('my_logger')
 
@@ -19,13 +20,24 @@ class Bgem3Embedding:
       return_sparse=False,
       return_colbert_vecs=False
     )["dense_vecs"]
-    
+  
+class M3eEmbedding:
+  '''
+  M3eEmbedding is a class that loads the m3e-base embedding model from the model path.
+  '''
+  def __init__(self, model_path):
+    self.model = SentenceTransformer(model_path)
+
+  def get_embedding_dense(self, texts):
+    return self.model.encode(texts)
+
+
 if __name__ == "__main__":
-  import configparser
-  config = configparser.ConfigParser()
-  config.read('../config.ini')
-  model_path = config.get('embed_model', 'embed_model_path')
-  embedding = Bgem3Embedding("../" + model_path)
+  embedding_model = Bgem3Embedding("../embed_models/bge-m3")
+  # embedding_model = M3eEmbedding("../embed_models/m3e")
   texts = ["常见的十字花科植物有哪些？"]
-  print(embedding.get_embedding_dense(texts))
+  embedding = embedding_model.get_embedding_dense(texts)
+  print(embedding)
+  print(type(embedding))
+  print(len(embedding[0]))
 

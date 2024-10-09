@@ -14,7 +14,7 @@ class Retrieval:
     self.entity_index = index.EntityVectorIndex(dim, entity_fields)
     self.entity_index.load_index(entity_index_path + "entity_index")
     self.collection_index = index.VectorIndex(dim)
-    self.collection_index.load_index(collection_index_path + "collection_index")
+    self.collection_index.load_index(collection_index_path)
     self.collection_num = self.collection_index.index.ntotal
     
   def retrieve(self, query_vector, k, rates = [1], entity_ks = [10], entity_fields_thresholds = [{}], collection_ks = [10]):

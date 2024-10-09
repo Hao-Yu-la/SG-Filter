@@ -35,7 +35,7 @@ else:
   raise ValueError("Embedding model {} not supported".format(embed_model_name))
 logger.info("Initialized retrieval and vectorizer {}".format(embed_model_name))
 
-def retrieval_and_evaluation(question_num):
+def retrieval_and_evaluation(question_num, use_query_rewrite=False, rewrite_query_path=""):
   # Perform retrieval and evaluation
   logger.info(f"Performing retrieval and evaluation {dataset_name}, {question_num} questions")
   k = int(config.get('retrieval', 'k'))
@@ -50,20 +50,29 @@ def retrieval_and_evaluation(question_num):
   if not os.path.exists(os.path.dirname(retrieval_result_path)):
     os.makedirs(os.path.dirname(retrieval_result_path))
   logger.info(f"Parameter k: {k}, rates: {rates}, entity_ks: {entity_ks}, entity_fields_thresholds: {entity_fields_thresholds}, collection_ks: {collection_ks}, retrieval_result_path: {retrieval_result_path}")
+  if use_query_rewrite:
+    with open(rewrite_query_path, 'r') as f:
+      rewrite_queries = json.load(f)
+      logger.info("Using rewrite queries")
+      logger.info(f"Loaded {len(rewrite_queries)} rewrite queries from {rewrite_query_path}")
 
   recall = 0
   precision = 0
   f1 = 0
   recall_filter = {rate: 0 for rate in rates}
   invalid_question_num = 0
+  question_i = 0
   for question in dataset_loader.dataset.qas[:question_num]:
     # Vectorize question
     question_text = question["question"]
+    if use_query_rewrite:
+      question_text = rewrite_queries[question_i]
     question_vector = embedding_model.get_embedding_dense([question_text])[0]
     # Retrieval
     collection_ids, collection_scores, filter_results = retrieval.retrieve(question_vector, k, rates, entity_ks, entity_fields_thresholds, collection_ks)
     collection_ids = [int(collection_id) for collection_id in collection_ids]
     collection_scores = [float(collection_score) for collection_score in collection_scores]
+    question_i += 1
     # Save retrieval result
     with open(retrieval_result_path, 'a') as f:
       json.dump({"question": question_text, "collection_ids": collection_ids, "collection_scores": collection_scores, "collection_content": [dataset_loader.dataset.collections[collection_id]["content"] for collection_id in collection_ids]}, f, ensure_ascii=False)
@@ -122,4 +131,9 @@ def retrieval_and_evaluation(question_num):
 
 if __name__ == "__main__":
   question_num = int(config.getint('retrieval', 'question_num'))
-  retrieval_and_evaluation(question_num)
+  if len(sys.argv) > 2:
+    use_query_rewrite = True
+    rewrite_query_path = sys.argv[2]
+    retrieval_and_evaluation(question_num, use_query_rewrite, rewrite_query_path)
+  else:
+    retrieval_and_evaluation(question_num)
