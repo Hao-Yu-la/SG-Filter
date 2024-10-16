@@ -9,6 +9,7 @@ def init_logging(log_path):
   if not os.path.exists(log_path):
     os.makedirs(log_path)
   file_handler = logging.FileHandler(log_path + time_str + '.log')
+  file_handler.setLevel(logging.DEBUG)
   stream_handler = logging.StreamHandler()
   formatter = logging.Formatter('%(levelname)s - %(message)s')
   file_handler.setFormatter(formatter)

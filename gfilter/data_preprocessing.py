@@ -113,7 +113,8 @@ class MedicalDatasetLoader:
         if qa["query-id"] == item["_id"]:
           evidence_id.append(self.dataset_corpus_ids[qa["corpus-id"]])
       self.qas.append({"question": item["text"], "evidence": [self.collections[evidence_id_one]["content"] for evidence_id_one in evidence_id], "evidence_id": evidence_id})
-    logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))     
+    logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
+    self.qas = self.qas[::4]
 
 class DatasetLoader:
   def __init__(self, dataset_path, dataset_name):

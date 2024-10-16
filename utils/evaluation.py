@@ -40,7 +40,7 @@ class AnswerGenerator:
     for collection in related_collections:
       related_collections_str += collection + "\n"
     answer_prompt = f'''
-      You are a reading comprehension expert with excellent paper reading and question answer skills, good at text reading, text understanding, and can answer relevant questions based on supplementary text. Below the user will provide you with the question and the relevant texts. You need to carefully read the relevant text, carefully think about the answer to the question. Please provide an accurate, concise and comprehensive answer.
+      You are a reading comprehension expert with excellent paper reading and question answer skills, good at text reading, text understanding, and can answer relevant questions based on supplementary text. Below the user will provide you with the question and the relevant texts. You need to carefully read the relevant text, carefully think about the answer to the question. Please provide an accurate, concise and comprehensive answer. Please answer the question in strict accordance with the relevant text given, and do not add information to the answer that is not in the relevant text.
       Please answer the question according to the relevant text below:
       question: {question}
       relevant text: [

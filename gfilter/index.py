@@ -53,7 +53,7 @@ class EntityGraph:
       logger.error(f"Error when adding entity and text: {e}, entity_name_list: {entity_name_list}, text_id: {text_id}, text_content: {text_content}, fields_list: {fields_list}, chunks_ids: {chunks_ids}")
       return
     
-  def search_entity_graph(self, strart_node_ids: list, start_node_scores: list, target_num, max_hops: int = 99):
+  def search_entity_graph(self, strart_node_ids: list, start_node_scores: list, target_num, max_hops: int =99, start_node_scores_refine=True):
     '''
     This function searches on the entity graph and finally gets a list of chunks related to the entity as a filtering result for subsequent retrieval. The strart_node_ids parameter is a list of start entity nodes ids. The target_num parameter sets the num of the final search results (i.e. chunks list). The max_hops parameter is used to set the maximum number of hops, and is not used by default.
     '''
@@ -62,17 +62,19 @@ class EntityGraph:
     candidate_nodes = []
     hops = max_hops
 
-    # Recalculated nodes scores according to the connected edges on the graph
-    for i in range(len(strart_node_ids)):
-      if not self.graph.has_node(strart_node_ids[i]):
-        raise ValueError(f"Invalid node id: {strart_node_ids[i]}")
-      if self.graph.nodes[strart_node_ids[i]]['type'] != 'text':
-        start_node_scores[i] /= self.graph.degree(strart_node_ids[i])
-    for i in range(len(strart_node_ids)):
-      for j in range(i + 1, len(strart_node_ids)):
-        if self.graph.has_edge(strart_node_ids[i], strart_node_ids[j]):
-          start_node_scores[i] += start_node_scores[j] / self.graph.degree(strart_node_ids[j])
-          start_node_scores[j] += start_node_scores[i] / self.graph.degree(strart_node_ids[i])
+    if start_node_scores_refine:
+      # Recalculated nodes scores according to the connected edges on the graph
+      for i in range(len(strart_node_ids)):
+        if not self.graph.has_node(strart_node_ids[i]):
+          raise ValueError(f"Invalid node id: {strart_node_ids[i]}")
+        if self.graph.nodes[strart_node_ids[i]]['type'] != 'text':
+          start_node_scores[i] /= self.graph.degree(strart_node_ids[i])
+      start_node_scores_bak = start_node_scores[:]
+      start_node_ids_dct = {val: idx for idx, val in enumerate(strart_node_ids)}
+      for i in range(len(strart_node_ids)):
+        for j_id in self.graph.neighbors(strart_node_ids[i]):
+          if start_node_ids_dct.get(j_id, -1) != -1:
+            start_node_scores[start_node_ids_dct[j_id]] += start_node_scores_bak[i] / self.graph.degree(strart_node_ids[i])
     visited_nodes.update(strart_node_ids)
     candidate_nodes = list(zip(strart_node_ids, start_node_scores))
     candidate_nodes.sort(key=lambda x: x[1], reverse=True)
@@ -82,10 +84,10 @@ class EntityGraph:
       if self.graph.nodes[node[0]]['type'] == 'text':
         results.extend(self.graph.nodes[node[0]]['chunks_ids'])
         if len(results) >= target_num:
-          return results
+          return results[:target_num]
       
     # When the result num is less than the target num, it continues to search.
-    while len(results) < target_num and hops != 0:
+    while len(results) < target_num and hops > 0:
       #Gets the neighbors of the candidate_nodes.
       neighbors_score = {}
       for node in candidate_nodes:
@@ -102,9 +104,9 @@ class EntityGraph:
         if self.graph.nodes[node[0]]['type'] == 'text':
           results.extend(self.graph.nodes[node[0]]['chunks_ids'])
           if len(results) >= target_num:
-            return results
+            return results[:target_num]
     
-    return results
+    return results[:target_num]
   
   def save_graph(self, graph_file_path, entity_map_file_path):
     '''

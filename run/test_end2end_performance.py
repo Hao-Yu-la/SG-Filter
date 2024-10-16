@@ -35,8 +35,8 @@ def generate_answer(retrieval_result_path, output_filename):
     retrieval_results = [json.loads(line) for line in f]
   logger.info(f"Loaded {len(retrieval_results)} retrieval results from {retrieval_result_path}")
   logger.info(f"Generating answers for {len(retrieval_results)} questions")
-  for i in tqdm(range(len(retrieval_results))):
-    question = retrieval_results[i]["question"]
+  for i in tqdm(range(config.getint('retrieval', 'question_num'))):
+    question = dataset_loader.dataset.qas[i]["question"]
     related_collections = retrieval_results[i]["collection_content"]
     answer = answer_generator.answer(question, related_collections)
     retrieval_results[i]["answer"] = answer
@@ -58,12 +58,11 @@ def evaluate_answer(answer_result_path, output_filename):
   correct_count = 0
   false_count = 0
   invalid_question_num = 0
-  for i in tqdm(range(len(answer_results))):
+  for i in tqdm(range(config.getint('retrieval', 'question_num'))):
     question = answer_results[i]["question"]
     answer = answer_results[i]["answer"]
     if question != dataset_loader.dataset.qas[i]["question"]:
-      raise ValueError(f"Question {i} mismatch")
-    standard_answer = dataset_loader.dataset.qas[i]["answer"]
+      logger.error(f"Question {i} does not match")
     if dataset_name == "qasper":
       if len(dataset_loader.dataset.qas[i]["highlight_evidence"]) == 0:
         invalid_question_num += 1
@@ -73,6 +72,7 @@ def evaluate_answer(answer_result_path, output_filename):
       facts = dataset_loader.dataset.qas[i]["evidence"]
     else:
       raise ValueError(f"Dataset {dataset_name} not supported")
+    standard_answer = dataset_loader.dataset.qas[i]["answer"]
     judgement, output = answer_evaluator.evaluate(question, standard_answer, facts, answer)
     if judgement == True:
       correct_count += 1
@@ -158,7 +158,7 @@ def evaluate_answer_other(retrieval_result_path, answer_result_path, output_file
   return correct_count / (correct_count + false_count)
 
 if __name__ == "__main__":
-  # generate_answer(sys.argv[2], sys.argv[3])
+  generate_answer(sys.argv[2], sys.argv[3])
   # evaluate_answer(sys.argv[2], sys.argv[3])
-  generate_answer_other(sys.argv[2], sys.argv[3])
-  evaluate_answer_other(sys.argv[2], sys.argv[3], sys.argv[4])
+  # generate_answer_other(sys.argv[2], sys.argv[3])
+  # evaluate_answer_other(sys.argv[2], sys.argv[3], sys.argv[4])

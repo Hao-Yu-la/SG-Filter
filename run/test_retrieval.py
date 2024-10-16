@@ -7,13 +7,32 @@ import configparser
 import os
 import json
 from tqdm import tqdm
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--config_file', type=str, help='config file')
+parser.add_argument('--log_file', type=str, help='log file', default="../output/log/result.log")
+parser.add_argument('--k', type=int, help='recall num')
+parser.add_argument('--rates', type=str, help='rates')
+parser.add_argument('--entity_ks', type=str, help='entity num')
+parser.add_argument('--entity_fields_thresholds', type=str, help='entity fields thresholds')
+parser.add_argument('--collection_ks', type=str, help='collection num')
+parser.add_argument('--max_hop', type=int, help='max hop')
+parser.add_argument('--entity_start_node_scores_refine', type=bool, help='entity start node scores refine', default=None)
+parser.add_argument('--retrieval_result_path', type=str, help='retrieval result path')
+parser.add_argument('--rewrite_query_path', type=str, help='rewrite query path')
+parser.add_argument('--use_query_rewrite', type=bool, help='use query rewrite', default=None)
+args = parser.parse_args()
 
 # Load config
-config_file = sys.argv[1]
+config_file = args.config_file
 config = configparser.ConfigParser()
 config.read(config_file)
 utils.log.init_logging(config['log']['log_path'])
 logger = logging.getLogger('my_logger')
+log_result_file = logging.FileHandler(args.log_file)
+log_result_file.setLevel(logging.WARNING)
+logger.addHandler(log_result_file)
 
 # Load dataset
 dataset_path = config.get('dataset', 'dataset_path')
@@ -31,29 +50,68 @@ embed_model_name = config.get('embed_model', 'embed_model_name')
 dim = int(config.get('embed_model', 'dim'))
 if embed_model_name == "bge-m3":
   embedding_model = gfilter.vectorization.Bgem3Embedding(config.get('embed_model', 'embed_model_path'))
+elif embed_model_name == "m3e":
+  embedding_model = gfilter.vectorization.M3eEmbedding(config.get('embed_model', 'embed_model_path'))
 else:
   raise ValueError("Embedding model {} not supported".format(embed_model_name))
 logger.info("Initialized retrieval and vectorizer {}".format(embed_model_name))
 
-def retrieval_and_evaluation(question_num, use_query_rewrite=False, rewrite_query_path=""):
+def retrieval_and_evaluation(question_num):
   # Perform retrieval and evaluation
   logger.info(f"Performing retrieval and evaluation {dataset_name}, {question_num} questions")
   k = int(config.get('retrieval', 'k'))
+  if args.k:
+    k = args.k
   rates = config.get('retrieval', 'rates').split(",")
   rates = [float(rate) for rate in rates]
+  if args.rates:
+    rates = args.rates.split(",")
+    rates = [float(rate) for rate in rates]
   entity_ks = config.get('retrieval', 'entity_ks').split(",")
   entity_ks = [int(entity_k) for entity_k in entity_ks]
+  if args.entity_ks:
+    entity_ks = args.entity_ks.split(",")
+    entity_ks = [int(entity_k) for entity_k in entity_ks]
   entity_fields_thresholds = json.loads(config.get('retrieval', 'entity_fields_thresholds')) #[{"title": 4, "SUMMARY": 5}, {"APPROACHES": 3}]
+  if args.entity_fields_thresholds:
+    entity_fields_thresholds = json.loads(args.entity_fields_thresholds)
   collection_ks = config.get('retrieval', 'collection_ks').split(",")
   collection_ks = [int(collection_k) for collection_k in collection_ks]
+  if args.collection_ks:
+    collection_ks = args.collection_ks.split(",")
+    collection_ks = [int(collection_k) for collection_k in collection_ks]
+  if 'max_hop' in config['retrieval']:
+    max_hop = config.getint('retrieval', 'max_hop')
+  else:
+    max_hop = 99
+  if args.max_hop:
+    max_hop = args.max_hop
+  if 'entity_start_node_scores_refine' in config['retrieval']:
+    entity_start_node_scores_refine = config.getboolean('retrieval', 'entity_start_node_scores_refine')
+  else:
+    entity_start_node_scores_refine = True
+  if args.entity_start_node_scores_refine != None:
+    entity_start_node_scores_refine = args.entity_start_node_scores_refine
   retrieval_result_path = config.get('retrieval', 'retrieval_result_path')
+  if args.retrieval_result_path:
+    retrieval_result_path = args.retrieval_result_path
   if not os.path.exists(os.path.dirname(retrieval_result_path)):
     os.makedirs(os.path.dirname(retrieval_result_path))
-  logger.info(f"Parameter k: {k}, rates: {rates}, entity_ks: {entity_ks}, entity_fields_thresholds: {entity_fields_thresholds}, collection_ks: {collection_ks}, retrieval_result_path: {retrieval_result_path}")
+  if 'use_query_rewrite' in config['retrieval']:
+    use_query_rewrite = config.getboolean('retrieval', 'use_query_rewrite')
+  else:
+    use_query_rewrite = False
+  if use_query_rewrite:
+    rewrite_query_path = config.get('retrieval', 'rewrite_query_path')
+  if args.use_query_rewrite != None:
+    use_query_rewrite = args.use_query_rewrite
+    if use_query_rewrite:
+      rewrite_query_path = args.rewrite_query_path
+  logger.warning(f"Dataset: {dataset_name}, Parameter k: {k}, rates: {rates}, entity_ks: {entity_ks}, entity_fields_thresholds: {entity_fields_thresholds}, collection_ks: {collection_ks}, retrieval_result_path: {retrieval_result_path}")
   if use_query_rewrite:
     with open(rewrite_query_path, 'r') as f:
       rewrite_queries = json.load(f)
-      logger.info("Using rewrite queries")
+      logger.warning("Using rewrite queries")
       logger.info(f"Loaded {len(rewrite_queries)} rewrite queries from {rewrite_query_path}")
 
   recall = 0
@@ -69,7 +127,11 @@ def retrieval_and_evaluation(question_num, use_query_rewrite=False, rewrite_quer
       question_text = rewrite_queries[question_i]
     question_vector = embedding_model.get_embedding_dense([question_text])[0]
     # Retrieval
-    collection_ids, collection_scores, filter_results = retrieval.retrieve(question_vector, k, rates, entity_ks, entity_fields_thresholds, collection_ks)
+    try:
+      collection_ids, collection_scores, filter_results = retrieval.retrieve(question_vector, k, rates, entity_ks, entity_fields_thresholds, collection_ks, max_hop, entity_start_node_scores_refine)
+    except Exception as e:
+      logger.error(f"Retrieval error: {e}")
+      break
     collection_ids = [int(collection_id) for collection_id in collection_ids]
     collection_scores = [float(collection_score) for collection_score in collection_scores]
     question_i += 1
@@ -116,7 +178,7 @@ def retrieval_and_evaluation(question_num, use_query_rewrite=False, rewrite_quer
           f1 += f1_one
         else:
           f1_one = 0
-        logger.info(f"Question: {question_text}, Hit: {hit}, Recall: {recall_one}, Precision: {precision_one}, F1: {f1_one}, Hit filter: {hit_filter}")
+        logger.debug(f"Question: {question_text}, Hit: {hit}, Recall: {recall_one}, Precision: {precision_one}, F1: {f1_one}, Hit filter: {hit_filter}")
     else:
       raise ValueError("Dataset {} not supported".format(dataset_name))
   logger.info("Retrieval and evaluation done")
@@ -126,14 +188,10 @@ def retrieval_and_evaluation(question_num, use_query_rewrite=False, rewrite_quer
   for rate in rates:
     recall_filter[rate] /= (question_num - invalid_question_num)
   logger.info(f"Invalid question num: {invalid_question_num}, valid question num: {question_num - invalid_question_num}")
-  logger.info("Recall: {}, Precision: {}, F1: {}, Recall_filter: {}".format(recall, precision, f1, recall_filter))
+  logger.warning("Recall, Precision, F1, Recall_filter are:\n{}\n{}\n{}\n{}".format(recall, precision, f1, recall_filter))
   return recall, precision, f1, recall_filter
 
 if __name__ == "__main__":
   question_num = int(config.getint('retrieval', 'question_num'))
-  if len(sys.argv) > 2:
-    use_query_rewrite = True
-    rewrite_query_path = sys.argv[2]
-    retrieval_and_evaluation(question_num, use_query_rewrite, rewrite_query_path)
-  else:
-    retrieval_and_evaluation(question_num)
+  retrieval_and_evaluation(question_num)
+  logger.warning("------------------------- Done -------------------------")

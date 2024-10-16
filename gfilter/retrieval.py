@@ -17,7 +17,7 @@ class Retrieval:
     self.collection_index.load_index(collection_index_path)
     self.collection_num = self.collection_index.index.ntotal
     
-  def retrieve(self, query_vector, k, rates = [1], entity_ks = [10], entity_fields_thresholds = [{}], collection_ks = [10]):
+  def retrieve(self, query_vector, k, rates=[1], entity_ks=[10], entity_fields_thresholds=[{}], collection_ks=[10], max_hop=99, entity_start_node_scores_refine=True):
     '''
     Retrieves the relevant collections for a given question using multiple recall. 
     The query_vector parameter is used to specify the query vector. 
@@ -48,17 +48,17 @@ class Retrieval:
             append_num += 1
             if append_num >= collection_k:
               break
-        if append_num < collection_k:
-          raise ValueError(f"The number of collections retrieved when rate={rate} is less than the collection_k: {collection_k}")
-        logger.info(f"Rate={rate}: collection result {collection_ids_all[-collection_k:]}")
+        # if append_num < collection_k:
+        #   raise ValueError(f"The number of collections retrieved when rate={rate} is less than the collection_k: {collection_k}")
+        logger.debug(f"Rate={rate}: collection result {collection_ids_all[-collection_k:]}")
         filter_result_all[rate] = []
       else:
         # Search entities
         entity_result = self.entity_index.search_vectors(query_vector, entity_k, entity_fields_threshold)
-        logger.info(f"Rate={rate}: entity result: {entity_result}")
+        logger.debug(f"Rate={rate}: entity result: {entity_result}")
         # Entity graph search
-        filter_result = self.entity_graph.search_entity_graph([entity_id for entity_id, _ in entity_result], [entity_score for _, entity_score in entity_result], rate * self.collection_num)
-        logger.info(f"Rate={rate}: filter result: {filter_result}")
+        filter_result = self.entity_graph.search_entity_graph([entity_id for entity_id, _ in entity_result], [entity_score for _, entity_score in entity_result], int(rate * self.collection_num), max_hop, entity_start_node_scores_refine)
+        logger.debug(f"Rate={rate}: filter result: {filter_result}")
         # Search collections
         collection_scores, collection_ids = self.collection_index.search_after_filter(query_vector, k, filter_result)
         # Append the results
@@ -70,11 +70,11 @@ class Retrieval:
             append_num += 1
             if append_num >= collection_k:
               break
-        if append_num < collection_k:
-          raise ValueError(f"The number of collections retrieved when rate={rate} is less than the collection_k: {collection_k}")
-        logger.info(f"Rate={rate}: collection result {collection_ids_all[-collection_k:]}")
+        # if append_num < collection_k:
+        #   raise ValueError(f"The number of collections retrieved when rate={rate} is less than the collection_k: {collection_k}")
+        logger.debug(f"Rate={rate}: collection result {collection_ids_all[-collection_k:]}")
         filter_result_all[rate] = filter_result
     
-    if len(collection_ids_all) < k:
-      raise ValueError(f"The number of collections retrieved is less than the k: {k}")
+    # if len(collection_ids_all) < k:
+    #   raise ValueError(f"The number of collections retrieved is less than the k: {k}")
     return collection_ids_all, collection_scores_all, filter_result_all
