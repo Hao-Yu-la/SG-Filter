@@ -1,5 +1,6 @@
 import json
 import logging
+import csv
 
 logger = logging.getLogger('my_logger')
 
@@ -116,6 +117,135 @@ class MedicalDatasetLoader:
     logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
     self.qas = self.qas[::4]
 
+class QuoraDatasetLoader:
+  '''
+  QuoraDatasetLoader is a class that loads the quora dataset from the json file.
+  Quora dataset is about wide domain and diverse topics. It consists of pairs of questions and marks whether the semantics of the two questions are the same.
+  '''
+  def __init__(self, dataset_path, dataset_name):
+    self.dataset_path = dataset_path
+    self.dataset_name = dataset_name
+    self.dataset_corpus = []
+    self.dataset_corpus_ids = {}
+    self.dataset_queries = []
+    self.dataset_queries_ids = {}
+    self.dataset_qrels = []
+    with open(self.dataset_path + "/corpus.jsonl", 'r') as f:
+      for line in f:
+        self.dataset_corpus.append(json.loads(line))
+    with open(self.dataset_path + "/queries.jsonl", 'r') as f:
+      for line in f:
+        self.dataset_queries.append(json.loads(line))
+    with open(self.dataset_path + "/qrels/test.tsv", 'r') as f:
+      reader = csv.DictReader(f, delimiter='\t')
+      for row in reader:
+        self.dataset_qrels.append(row)
+    self.collections = []
+    self.load_collections()
+    self.qas = []
+    self.load_qas()
+
+  def load_collections(self):
+    for item in self.dataset_corpus:
+      self.collections.append({"content": item["text"]})
+      self.dataset_corpus_ids[item["_id"]] = len(self.collections) - 1
+    logger.info("Loaded {} collections from {}".format(len(self.collections), self.dataset_name))
+
+  def load_qas(self):
+    for item in self.dataset_queries[5000:]: # from the 5001th question is test dataset
+      evidence_id = []
+      for qa in self.dataset_qrels:
+        if qa["query-id"] == item["_id"]:
+          evidence_id.append(self.dataset_corpus_ids[qa["corpus-id"]])
+      self.qas.append({"question": item["text"], "evidence": [self.collections[evidence_id_one]["content"] for evidence_id_one in evidence_id], "evidence_id": evidence_id})
+    logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
+
+class HotpotqaDatasetLoader:
+  '''
+  HotpotqaDatasetLoader is a class that loads the hotpotqa dataset from the json file.
+  Hotpotqa dataset is multi-hop question answering dataset, and it covers a wide range of fields. 
+  '''
+  def __init__(self, dataset_path, dataset_name):
+    self.dataset_path = dataset_path
+    self.dataset_name = dataset_name
+    self.dataset_corpus = []
+    self.dataset_corpus_ids = {}
+    self.dataset_queries = []
+    self.dataset_queries_ids = {}
+    self.dataset_qrels = []
+    with open(self.dataset_path + "/corpus.jsonl", 'r') as f:
+      for line in f:
+        self.dataset_corpus.append(json.loads(line))
+    with open(self.dataset_path + "/queries.jsonl", 'r') as f:
+      for line in f:
+        self.dataset_queries.append(json.loads(line))
+    with open(self.dataset_path + "/qrels/test.tsv", 'r') as f:
+      reader = csv.DictReader(f, delimiter='\t')
+      for row in reader:
+        self.dataset_qrels.append(row)
+    self.collections = []
+    self.load_collections()
+    self.qas = []
+    self.load_qas()
+
+  def load_collections(self):
+    for item in self.dataset_corpus:
+      self.collections.append({"content": item["text"], "metadata": {"title": item["title"]}})
+      self.dataset_corpus_ids[item["_id"]] = len(self.collections) - 1
+    logger.info("Loaded {} collections from {}".format(len(self.collections), self.dataset_name))
+
+  def load_qas(self):
+    for item in self.dataset_queries[90447:]: # from the 90448th question is test dataset
+      evidence_id = []
+      for qa in self.dataset_qrels:
+        if qa["query-id"] == item["_id"]:
+          evidence_id.append(self.dataset_corpus_ids[qa["corpus-id"]])
+      self.qas.append({"question": item["text"], "evidence": [self.collections[evidence_id_one]["content"] for evidence_id_one in evidence_id], "evidence_id": evidence_id})
+    logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
+
+class ScifactDatasetLoader:
+  '''
+  ScifactDatasetLoader is a class that loads the scifact dataset from the json file.
+  Scifact dataset is a dataset about scientific articles.
+  '''
+  def __init__(self, dataset_path, dataset_name):
+    self.dataset_path = dataset_path
+    self.dataset_name = dataset_name
+    self.dataset_corpus = []
+    self.dataset_corpus_ids = {}
+    self.dataset_queries = []
+    self.dataset_queries_ids = {}
+    self.dataset_qrels = []
+    with open(self.dataset_path + "/corpus.jsonl", 'r') as f:
+      for line in f:
+        self.dataset_corpus.append(json.loads(line))
+    with open(self.dataset_path + "/queries.jsonl", 'r') as f:
+      for line in f:
+        self.dataset_queries.append(json.loads(line))
+    with open(self.dataset_path + "/qrels/test.tsv", 'r') as f:
+      reader = csv.DictReader(f, delimiter='\t')
+      for row in reader:
+        self.dataset_qrels.append(row)
+    self.collections = []
+    self.load_collections()
+    self.qas = []
+    self.load_qas()
+
+  def load_collections(self):
+    for item in self.dataset_corpus:
+      self.collections.append({"content": item["title"] + " " + item["text"], "metadata": {"title": item["title"]}})
+      self.dataset_corpus_ids[item["_id"]] = len(self.collections) - 1
+    logger.info("Loaded {} collections from {}".format(len(self.collections), self.dataset_name))
+
+  def load_qas(self):
+    for item in self.dataset_queries[809:]: # from the 810th question is test dataset
+      evidence_id = []
+      for qa in self.dataset_qrels:
+        if qa["query-id"] == item["_id"]:
+          evidence_id.append(self.dataset_corpus_ids[qa["corpus-id"]])
+      self.qas.append({"question": item["text"], "evidence": [self.collections[evidence_id_one]["content"] for evidence_id_one in evidence_id], "evidence_id": evidence_id})
+    logger.info("Loaded {} QAs from {}".format(len(self.qas), self.dataset_name))
+
 class DatasetLoader:
   def __init__(self, dataset_path, dataset_name):
     if dataset_name == "qasper":
@@ -124,14 +254,18 @@ class DatasetLoader:
       self.dataset = FinancialDatasetLoader(dataset_path, dataset_name)
     elif dataset_name == "medical":
       self.dataset = MedicalDatasetLoader(dataset_path, dataset_name)
+    elif dataset_name == "quora":
+      self.dataset = QuoraDatasetLoader(dataset_path, dataset_name)
+    elif dataset_name == "hotpotqa":
+      self.dataset = HotpotqaDatasetLoader(dataset_path, dataset_name)
+    elif dataset_name == "scifact":
+      self.dataset = ScifactDatasetLoader(dataset_path, dataset_name)
     else:
       raise ValueError("Dataset {} not supported".format(dataset_name))
 
 if __name__ == "__main__":
-  dataset_path = "../dataset/financial/train-00000-of-00001.parquet"
-  dataset_name = "financial"
-  # dataset_path = "../dataset/medical/"
-  # dataset_name = "medical"
+  dataset_path = "../dataset/quora"
+  dataset_name = "quora"
   dataset_loader = DatasetLoader(dataset_path, dataset_name)
   print(dataset_loader.dataset.collections[0])
   print(dataset_loader.dataset.qas[0])

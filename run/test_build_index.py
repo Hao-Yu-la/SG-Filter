@@ -6,9 +6,15 @@ import logging
 import configparser
 import os
 from tqdm import tqdm
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--config_file', type=str, help='config file')
+parser.add_argument('--func', type=str, help='function')
+args = parser.parse_args()
 
 # Load config
-config_file = sys.argv[1]
+config_file = args.config_file
 config = configparser.ConfigParser()
 config.read(config_file)
 utils.log.init_logging(config['log']['log_path'])
@@ -42,9 +48,9 @@ def build_entity_graph():
     config.get('entity_extractor', 'api_version'), 
     config.get('entity_extractor', 'entity_types'), 
     output_filename=config.get('entity_extractor', 'entity_path'))
-  title_entity_names = {}
-  title_entity_fields = {}
-  title_chunk_ids = {}
+  title_entity_names = {} # title -> entity names. A title corresponds to a text node.
+  title_entity_fields = {} # title -> entity fields
+  title_chunk_ids = {} # title -> chunk ids
   if dataset_name == "qasper":
     # Extract entitys from abstract, Introduction, Conclusion, Conclusions
     # Think of a paper as a text node
@@ -61,8 +67,8 @@ def build_entity_graph():
         title_entity_fields[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].extend(entity_fields)
   elif dataset_name == "financial":
     # Extract entitys from content
-    # Think of text segments belonging to the same ticker as a text node
-    batch_size = 5 #Concatenate multiple text segments for entity extraction
+    # Think of chunks belonging to the same ticker as a text node
+    batch_size = 5 # Concatenate multiple chunks for entity extraction
     batch_str = []
     for collection_id in tqdm(range(len(dataset_loader.dataset.collections)), desc="Extracting entitys from collections"):
       if title_chunk_ids.get(dataset_loader.dataset.collections[collection_id]["metadata"]["title"], None) is None:
@@ -95,7 +101,7 @@ def build_entity_graph():
       title_entity_fields[batch_str[0][0]].extend(entity_fields)
   elif dataset_name == "medical":
     # Extract entitys from content
-    # Think of text segments ralated to the same disease as a text node
+    # Think of chunks ralated to the same disease as a text node
     title_chunk_ids = dataset_loader.dataset.title_chunk_ids
     for collection_id in tqdm(range(len(dataset_loader.dataset.collections)), desc="Extracting entitys from collections"):
       entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(dataset_loader.dataset.collections[collection_id]["content"])
@@ -107,6 +113,19 @@ def build_entity_graph():
           title_entity_names[key].extend(entity_names)
           title_entity_fields[key].extend(entity_fields)
           break
+  elif dataset_name == "scifact":
+    # Extract entitys from content
+    # Think of each chunk as a text node.
+    for collection_id in tqdm(range(len(dataset_loader.dataset.collections)), desc="Extracting entitys from collections"):
+      if title_chunk_ids.get(dataset_loader.dataset.collections[collection_id]["metadata"]["title"], None) is None:
+        title_chunk_ids[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
+      title_chunk_ids[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].append(collection_id)
+      entity_names, entity_fields, source_entities, target_entities, relationship_descriptions, relationship_strengths = entity_extractor.extract_entities(dataset_loader.dataset.collections[collection_id]["content"])
+      if title_entity_names.get(dataset_loader.dataset.collections[collection_id]["metadata"]["title"], None) is None:
+        title_entity_names[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
+        title_entity_fields[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]] = []
+      title_entity_names[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].extend(entity_names)
+      title_entity_fields[dataset_loader.dataset.collections[collection_id]["metadata"]["title"]].extend(entity_fields)
   else:
     raise ValueError("Dataset {} not supported".format(dataset_name))
   logger.info("Extracted entitys from collections")
@@ -162,7 +181,24 @@ def build_collection_index():
   collection_index.save_index(collection_index_path)
   logger.info("Saved collection index to {}".format(collection_index_path))
 
+def build_hnsw_index_from_collection_index():
+  # Build hnsw index from collection index
+  logger.info("Building hnsw index from collection index")
+  collection_index = gfilter.index.VectorIndex(dim)
+  collection_index.load_index(config.get('index', 'collection_index_path'))
+  collection_index.build_and_save_hnsw_index(config.get('index', 'collection_index_path'), config.get('index', 'collection_index_hnsw_path'))
+  logger.info("Built hnsw index from collection index")
+
 if __name__ == "__main__":
-  # build_entity_graph()
-  build_entity_index()
-  build_collection_index()
+  if args.func == "build_entity_graph":
+    build_entity_graph()
+  elif args.func == "build_entity_index":
+    build_entity_index()
+  elif args.func == "build_collection_index":
+    build_collection_index()
+  elif args.func == "build_hnsw_index_from_collection_index":
+    build_hnsw_index_from_collection_index()
+  else:
+    build_entity_graph()
+    build_entity_index()
+    build_collection_index()

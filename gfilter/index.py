@@ -137,6 +137,7 @@ class VectorIndex:
     '''
     self.dim = dim
     self.index = faiss.IndexFlatIP(self.dim)
+    self.index_hnsw = faiss.IndexHNSWFlat(self.dim, 32)
 
   def add_vectors(self, vectors):
     '''
@@ -144,27 +145,85 @@ class VectorIndex:
     '''
     self.index.add(np.array(vectors, dtype=np.float32))
 
-  def search_vectors(self, query, k):
+  def search_vectors(self, query, k, use_hnsw=False, ef=100):
     '''
     Searches vectors in the index. The query parameter is a query vector. The k parameter is used to set the number of nearest neighbors to search.
     '''
     if k > self.index.ntotal:
       k = self.index.ntotal
-    return self.index.search(np.array([query], dtype=np.float32), k)
+    if use_hnsw:
+      self.index_hnsw.hnsw.efSearch = ef
+      distance, index = self.index_hnsw.search(np.array([query], dtype=np.float32), k)
+    else:
+      distance, index = self.index.search(np.array([query], dtype=np.float32), k)
+    return distance[0], index[0]
 
   def search_after_filter(self, query, k, filter_ids: list):
     '''
     Searches vectors in the index after filtering. The query parameter is a query vector. The k parameter is used to set the number of nearest neighbors to search. The filter_ids parameter is a id list of filter results.
     '''
-    n_vectors = self.index.reconstruct_n(0, self.index.ntotal)
-    filter_index = faiss.IndexFlatIP(self.dim)
-    filter_index.add(n_vectors[filter_ids])
-    if k > filter_index.ntotal:
-      k = filter_index.ntotal
-    distance, index = filter_index.search(np.array([query], dtype=np.float32), k)
-    index = np.array(filter_ids)[index]
-    return distance, index
+    k = min(k, len(filter_ids))
+    
+    bitmap = np.zeros(self.index.ntotal, dtype=bool)
+    bitmap[filter_ids] = True
+    bitmap = np.packbits(bitmap, bitorder='little')
+    id_selector = faiss.IDSelectorBitmap(len(bitmap), faiss.swig_ptr(bitmap))
+    params = faiss.SearchParameters()
+    params.sel = id_selector
+    distance, index = self.index.search(np.array([query], dtype=np.float32), k, params=params)
+    
+    # n_vectors = self.index.reconstruct_n(0, self.index.ntotal)
+    # filtered_vectors = n_vectors[filter_ids]
+    # filtered_vectors = np.empty((len(filter_ids), self.dim), dtype=np.float32)
+    # for i, idx in enumerate(filter_ids):
+    #   self.index.reconstruct(idx, filtered_vectors[i])
+    # distance, index = faiss.knn(np.array([query], dtype=np.float32), filtered_vectors, k)
+    # index = np.array(filter_ids)[index]
+    
+    return distance[0], index[0]
   
+  def search_before_filter(self, query, k, filter_ids: list, rate, use_hnsw=False, ef=100):
+    '''
+    Searches vectors in the index before filtering. The query parameter is a query vector. The k parameter is used to set the number of nearest neighbors to search. The filter_ids parameter is a id list of filter results.
+    '''
+    k = min(k, len(filter_ids))
+    # filter_ids_set = set(filter_ids)
+    retrieval_k = int(k * 10)
+    while(True):
+      retrieval_k = min(retrieval_k, self.index.ntotal)
+      if use_hnsw:
+        self.index_hnsw.hnsw.efSearch = ef
+        distance, index = self.index_hnsw.search(np.array([query], dtype=np.float32), retrieval_k)
+      else:
+        distance, index = self.index.search(np.array([query], dtype=np.float32), retrieval_k)
+      distance = distance[0]
+      index = index[0]
+      condition = np.isin(index, filter_ids)
+      # condition = [i in filter_ids_set for i in index]
+      index = index[condition]
+      distance = distance[condition]
+      if len(index) >= k:
+        break
+      if retrieval_k >= self.index.ntotal:
+        break
+      retrieval_k = int(retrieval_k * 2)
+    return distance[:k], index[:k]
+
+  def search_while_filter(self, query, k, filter_ids: list, ef=100):
+    '''
+    Searches vectors in the index while filtering (only hnsw index is supported). The query parameter is a query vector. The k parameter is used to set the number of nearest neighbors to search. The filter_ids parameter is a id list of filter results.
+    '''
+    k = min(k, len(filter_ids))
+    bitmap = np.zeros(self.index.ntotal, dtype=bool)
+    bitmap[filter_ids] = True
+    bitmap = np.packbits(bitmap, bitorder='little')
+    id_selector = faiss.IDSelectorBitmap(len(bitmap), faiss.swig_ptr(bitmap))
+    params = faiss.SearchParametersHNSW()
+    params.sel = id_selector
+    self.index_hnsw.hnsw.efSearch = ef
+    distance, index = self.index_hnsw.search(np.array([query], dtype=np.float32), k, params=params)
+    return distance[0], index[0]
+
   def save_index(self, index_file_path):
     '''
     Saves the index to a file. The index_file_path parameter is used to specify the index path.
@@ -176,6 +235,24 @@ class VectorIndex:
     Loads the index from a file. The index_file_path parameter is used to specify the index path.
     '''
     self.index = faiss.read_index(index_file_path)
+
+  def build_and_save_hnsw_index(self, index_file_path, index_hnsw_file_path):
+    '''
+    Builds the hnsw index.
+    '''
+    if self.index.ntotal == 0:
+      self.load_index(index_file_path)
+    self.index_hnsw = faiss.IndexHNSWFlat(self.dim, 32)
+    self.index_hnsw.hnsw.efConstruction = 100
+    self.index_hnsw.add(np.array(self.index.reconstruct_n(0, self.index.ntotal), dtype=np.float32))
+    faiss.write_index(self.index_hnsw, index_hnsw_file_path)
+
+  def load_hnsw_index(self, index_hnsw_file_path):
+    '''
+    Loads the hnsw index from a file.
+    '''
+    self.index_hnsw = faiss.read_index(index_hnsw_file_path)
+
 
 class EntityVectorIndex:
   '''
@@ -219,7 +296,7 @@ class EntityVectorIndex:
         if threshold > self.entity_field_index[field].index.ntotal:
           threshold = self.entity_field_index[field].index.ntotal
         distances, indices = self.entity_field_index[field].search_vectors(query, threshold)
-        results.extend([(self.id_map[field][str(index)], distance) for index, distance in zip(indices[0], distances[0])])
+        results.extend([(self.id_map[field][str(index)], distance) for index, distance in zip(indices, distances)])
       else:
         raise ValueError(f"Invalid entity field: {field}")
     results.sort(key=lambda x: x[1], reverse=True)
