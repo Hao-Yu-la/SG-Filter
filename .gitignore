@@ -1,8 +1,8 @@
-*config*
-!test_config.ini
+run/config/*.ini
 dataset/
 embed_models/
 other/
 output/
 *.pyc
 temp*
+!run/config/example.ini
