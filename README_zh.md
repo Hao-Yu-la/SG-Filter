@@ -23,8 +23,8 @@
 本项目使用Conda进行环境管理，请按照以下步骤安装依赖：
 
 ```bash
-conda env create -f environment.yaml
-conda activate gfilter
+uv gfilter --python 3.9
+uv pip install -r requirements.txt
 ```
 
 ## 使用方法
