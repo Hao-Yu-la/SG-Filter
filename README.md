@@ -23,8 +23,8 @@ In this way, SG-Filter can effectively improve the end-to-end performance of RAG
 This project uses Conda for environment management. Please follow the steps below to install the dependencies:
 
 ```bash
-conda env create -f environment.yaml
-conda activate gfilter
+uv venv --python 3.9
+uv pip install -r requirements.txt
 ```
 
 ## Usage
